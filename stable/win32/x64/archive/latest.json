@@ -1,9 +1,9 @@
 {
-  "url": "https://github.com/tenarkhq/Arkestra/releases/download/1.143.17808/Arkestra-win32-x64-1.143.17808.zip",
-  "name": "1.143.17808",
-  "version": "0eb4b5c64f5600efcd28bbc1453c602cf43556dd",
-  "productVersion": "1.143.17808.0",
-  "hash": "abd2c9af111293bcec5f264cd05c29b5f55705f3",
-  "timestamp": "1795251718000",
-  "sha256hash": "f0301af1301f28672e55e6e28a8c55ecc50e8a69de38d7a805530bb8ecb775b9"
+  "url": "https://github.com/tenarkhq/Arkestra/releases/download/1.143.18296/Arkestra-win32-x64-1.143.18296.zip",
+  "name": "1.143.18296",
+  "version": "1f8c5ab5da5165ee0623d4f5d939a940bdd97fec",
+  "productVersion": "1.143.18296.0",
+  "hash": "37b98d4f33b29f26adc196c59a5b96a668404ff9",
+  "timestamp": "1797009523000",
+  "sha256hash": "0f12299528193d1d213e58404dcd4854d2b0c812dd2dffff11eda02f59be1984"
 }

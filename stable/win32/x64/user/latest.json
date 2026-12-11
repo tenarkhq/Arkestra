@@ -1,9 +1,9 @@
 {
-  "url": "https://github.com/tenarkhq/Arkestra/releases/download/1.143.17808/ArkestraUserSetup-x64-1.143.17808.exe",
-  "name": "1.143.17808",
-  "version": "0eb4b5c64f5600efcd28bbc1453c602cf43556dd",
-  "productVersion": "1.143.17808.0",
-  "hash": "7bba14289b84b9a0f93b95551cf5ea557565e781",
-  "timestamp": "1795251718000",
-  "sha256hash": "c514c59107a776f0883f742412ac8261873e6f832cac11afbc1a281e91622fa9"
+  "url": "https://github.com/tenarkhq/Arkestra/releases/download/1.143.18296/ArkestraUserSetup-x64-1.143.18296.exe",
+  "name": "1.143.18296",
+  "version": "1f8c5ab5da5165ee0623d4f5d939a940bdd97fec",
+  "productVersion": "1.143.18296.0",
+  "hash": "975988c33c0d645e02e8601ad84d0ac8186e08f1",
+  "timestamp": "1797009523000",
+  "sha256hash": "e4ae6d7f399e87583f3ca9608be5747d8afbe5745f2e877657a44e1008301ee9"
 }
