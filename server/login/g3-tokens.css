@@ -1,0 +1,59 @@
+/* G3 design tokens - shared by TenARK, GuardARK, 2ARK and ArkadeOS.
+   Dark is the default; light applies under [data-theme="light"].
+   Values are the resolved result of the reference layers in g3/pages/
+   (G.css -> G2.css -> G3.css). */
+:root, [data-theme="dark"] {
+  --g3-bg: #070709;
+  --g3-glow: radial-gradient(1100px 520px at 12% -12%, rgba(140,142,190,.20), transparent 62%);
+  --g3-panel: #1A1A20;          /* cards, one step above the ground */
+  --g3-card: linear-gradient(180deg, #1D1D24 0%, #17171C 100%);
+  --g3-panel-2: #24242B;        /* inner tiles, rows, inputs */
+  --g3-panel-3: #2F2F37;        /* tracks, raised neutral */
+  --g3-line: rgba(255,255,255,.08);
+  --g3-line-2: rgba(255,255,255,.14);
+  --g3-ink: #F4F4F6;
+  --g3-ink-2: #C2C2CC;
+  --g3-ink-3: #9696A2;          /* small grey text, >= 5:1 on --g3-panel */
+  --g3-ink-4: #6E6E7A;
+  --g3-action: #ECECF2;         /* pill buttons: light pill, dark text */
+  --g3-action-ink: #070709;
+  --g3-select: #2B2B45;         /* quiet selection chip */
+  --g3-select-ink: #DCDEFF;
+  --g3-link: #C9CCF2;
+  --g3-pos: #22C55E; --g3-pos-text: #5EE08E; --g3-pos-soft: rgba(34,197,94,.13);
+  --g3-neg: #EF4444; --g3-neg-text: #F58A8A; --g3-neg-soft: rgba(239,68,68,.13);
+  --g3-warn: #F59E0B; --g3-warn-soft: rgba(245,158,11,.13);
+  --g3-chart-line: #E6E6EE; --g3-chart-fill: #8E90B8;
+  --g3-tenark: #22C55E; --g3-guardark: #F59E0B; --g3-2ark: #C9CCF2; --g3-arkadeos: #F43F5E;
+}
+[data-theme="light"] {
+  --g3-bg: #EBEBEF;
+  --g3-glow: radial-gradient(1100px 520px at 12% -12%, rgba(140,142,190,.16), transparent 62%);
+  --g3-panel: #FFFFFF;
+  --g3-card: #FFFFFF;
+  --g3-panel-2: #F3F3F6;
+  --g3-panel-3: #E4E4EA;
+  --g3-line: rgba(10,10,14,.08);
+  --g3-line-2: rgba(10,10,14,.14);
+  --g3-ink: #0B0B0E;
+  --g3-ink-2: #33333C;
+  --g3-ink-3: #5F5F6B;
+  --g3-ink-4: #8E8E99;
+  --g3-action: #111114;
+  --g3-action-ink: #FFFFFF;
+  --g3-select: #E3E3F2;
+  --g3-select-ink: #2E3170;
+  --g3-link: #4A4F8F;
+  --g3-pos: #16A34A; --g3-pos-text: #15803D; --g3-pos-soft: rgba(22,163,74,.10);
+  --g3-neg: #DC2626; --g3-neg-text: #B91C1C; --g3-neg-soft: rgba(220,38,38,.08);
+  --g3-warn: #B45309; --g3-warn-soft: #FEF3C7;
+  --g3-chart-line: #1A1A22; --g3-chart-fill: #8E90B8;
+  --g3-tenark: #15803D; --g3-guardark: #B45309; --g3-2ark: #4A4F8F; --g3-arkadeos: #BE123C;
+}
+:root {
+  --g3-font: "Geist", system-ui, sans-serif;
+  --g3-font-mono: "Geist Mono", ui-monospace, monospace;
+  --g3-radius-card: 20px; --g3-radius-tile: 14px; --g3-radius-pill: 999px;
+  --g3-gap: 14px;
+  --g3-col-min: 280px;          /* widget grid: columns from width, at least this wide */
+}

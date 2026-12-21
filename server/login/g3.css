@@ -1,0 +1,183 @@
+/* 2ARK on the G3 design (csorbar/tenark-design g3/). Loaded after ark.css: the H token names
+   used by ark.css are pointed at the G3 tokens, surfaces are flat and selection is quiet. */
+
+:root,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --tk-bg: var(--g3-bg);
+  --tk-glass: var(--g3-panel);
+  --tk-glass-hi: var(--g3-panel-2);
+  --tk-glass-top: var(--g3-panel);
+  --tk-glass-bot: var(--g3-panel);
+  --tk-glass-solid: var(--g3-panel);
+  --tk-line: var(--g3-line-2);
+  --tk-line-2: var(--g3-line);
+  --tk-line-strong: var(--g3-line-2);
+  --tk-chip: var(--g3-panel-2);
+  --tk-seg-bg: var(--g3-panel-2);
+  --tk-seg-on: var(--g3-panel-3);
+  --tk-shadow: none;
+  --tk-shadow-sm: none;
+  --tk-shadow-pop: 0 18px 48px rgba(0, 0, 0, .45);
+  --tk-input-bg: var(--g3-panel-2);
+  --tk-ink: var(--g3-ink);
+  --tk-ink-2: var(--g3-ink-2);
+  --tk-ink-3: var(--g3-ink-3);
+  --tk-ink-4: var(--g3-ink-4);
+  --tk-accent: var(--g3-link);
+  --tk-accent-ink: var(--g3-link);
+  --tk-accent-soft: var(--g3-select);
+  --tk-accent-line: var(--g3-line-2);
+  --tk-on-accent: var(--g3-action-ink);
+  --tk-pos: var(--g3-pos);
+  --tk-pos-text: var(--g3-pos-text);
+  --tk-pos-soft: var(--g3-pos-soft);
+  --tk-neg-text: var(--g3-neg-text);
+  --tk-neg-soft: var(--g3-neg-soft);
+  --tk-warn: var(--g3-warn);
+  --tk-r-lg: 20px;
+  --tk-r-md: 20px;
+  --tk-r-sm: 12px;
+  --tk-r-xs: 8px;
+  --tk-r-input: 12px;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --tk-shadow-pop: 0 18px 48px rgba(20, 20, 40, .14);
+  --tk-overlay: rgba(20, 20, 30, .28);
+}
+
+body {
+  background: var(--g3-bg);
+}
+
+.tk-ambient {
+  display: none;
+}
+
+/* flat cards: one step above the ground, a hairline, no blur and no cast shadow */
+.glass {
+  background: var(--g3-card);
+  border: 1px solid var(--g3-line-2);
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* primary action = neutral pill */
+.btn {
+  border-radius: 999px;
+}
+
+.btn-accent {
+  background: var(--g3-action);
+  border-color: var(--g3-action);
+  color: var(--g3-action-ink);
+  font-weight: 600;
+}
+
+.btn-accent:hover:not(:disabled) {
+  filter: none;
+  opacity: .9;
+}
+
+/* quiet selection */
+.session-item[aria-current="true"] {
+  background: var(--g3-select);
+  border-color: transparent;
+  color: var(--g3-select-ink);
+}
+
+/* brand: the 2ARK mark and the topic line */
+.brand-mark img {
+  display: block;
+  border-radius: 25%;
+}
+
+.brand-name {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.wordmark strong {
+  font-weight: 800;
+}
+
+.brand-topic {
+  font-size: 12px;
+  color: var(--g3-ink-3);
+  white-space: nowrap;
+}
+
+.auth-brand .wordmark {
+  font-size: 24px;
+}
+
+.agent-state {
+  font-size: 12.5px;
+  color: var(--g3-ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.agent[data-state="busy"] .agent-state {
+  color: var(--g3-pos-text);
+}
+
+.q-bar {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--g3-panel-3);
+  overflow: hidden;
+}
+
+.q-bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--g3-ink-2);
+}
+
+.q-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.q-num[data-level="warn"] ~ .q-bar i,
+.q:has(.q-num[data-level="warn"]) .q-bar i {
+  background: var(--g3-warn);
+}
+
+.q:has(.q-num[data-level="neg"]) .q-bar i {
+  background: var(--g3-neg);
+}
+
+/* phones: inputs stay at 16 px so the browser never zooms in, and the passkey stays first */
+.auth .input,
+.auth .otp {
+  font-size: 16px;
+}
+
+@media (max-width: 760px) {
+  .topbar {
+    grid-template-areas: "toggle title room conn";
+  }
+
+}
+
+/* the password form, opened on request under the passkey button */
+.login-pw {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tk-space-3);
+}
+
+/* the running version under the signed-in user */
+.app-version {
+  font-variant-numeric: tabular-nums;
+  color: var(--g3-ink-3);
+}

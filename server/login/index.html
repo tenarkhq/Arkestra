@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="hu" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Arkestra – belépés</title>
+  <link rel="icon" href="mark.svg" type="image/svg+xml">
+  <link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32">
+  <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
+  <meta name="theme-color" content="#070709">
+  <link rel="stylesheet" href="fonts.css">
+  <link rel="stylesheet" href="tenark-tokens.css">
+  <link rel="stylesheet" href="g3-tokens.css">
+  <link rel="stylesheet" href="ark.css">
+  <link rel="stylesheet" href="g3.css">
+  <link rel="stylesheet" href="login.css">
+  <script src="login.js" defer></script>
+</head>
+<body>
+  <div class="tk-ambient" aria-hidden="true"></div>
+  <section class="auth">
+    <article class="glass auth-card">
+      <div class="auth-brand">
+        <span class="brand-mark" aria-hidden="true"><img src="mark.svg" width="40" height="40" alt=""></span>
+        <div class="brand-name"><div class="wordmark"><strong>Arkestra</strong></div><span class="brand-topic">AI ügynökök közös fejlesztői műhelye</span></div>
+      </div>
+
+      <div id="step-cred" class="auth-step">
+        <h1 class="auth-title">Belépés</h1>
+        <button id="passkey-login" class="btn btn-accent" type="button">Belépés passkey-jel</button>
+        <button id="use-password" class="btn btn-ghost btn-tall" type="button">Belépés jelszóval</button>
+        <div id="pw" class="login-pw" hidden>
+          <div class="or-divider"><span class="divider"></span><span class="sub">vagy jelszóval</span><span class="divider"></span></div>
+          <form id="cred-form" class="form-tight" novalidate>
+            <label class="field"><span>Felhasználónév</span><input class="input" id="username" name="username" autocomplete="username" autocapitalize="none" required></label>
+            <label class="field"><span>Jelszó</span><input class="input" id="password" name="password" type="password" autocomplete="current-password" required></label>
+            <button class="btn btn-ghost btn-tall" type="submit">Tovább</button>
+          </form>
+        </div>
+        <p id="cred-error" class="note neg" role="alert"></p>
+      </div>
+
+      <div id="step-code" class="auth-step" hidden>
+        <span class="eyebrow">Második lépés</span>
+        <h1 class="auth-title auth-title-md" id="code-title">Írd be a TOTP kódot</h1>
+        <p class="note" id="code-note">Az authenticator alkalmazásodban látható 6 számjegy.</p>
+        <form id="code-form" class="form-tight" novalidate>
+          <label class="field"><span id="code-label">TOTP kód</span><input class="input mono otp" id="code" autocomplete="one-time-code" inputmode="numeric" maxlength="6"></label>
+          <p id="code-error" class="note neg" role="alert"></p>
+          <button class="btn btn-accent btn-tall" type="submit">Belépés</button>
+        </form>
+        <button id="code-mode" class="btn btn-ghost" type="button">Nincs nálam a telefonom · helyreállító kód</button>
+        <button id="back" class="btn btn-ghost" type="button">← Vissza</button>
+      </div>
+
+      <div id="step-offer" class="auth-step" hidden>
+        <span class="eyebrow">Beléptél</span>
+        <h1 class="auth-title auth-title-md">Passkey mentése ide</h1>
+        <p class="note">Legközelebb ezen az eszközön jelszó és kód nélkül, Face ID-val vagy ujjlenyomattal lépsz be.</p>
+        <p id="offer-error" class="note neg" role="alert"></p>
+        <button id="offer-save" class="btn btn-accent btn-tall" type="button">Passkey mentése</button>
+        <button id="offer-skip" class="btn btn-ghost" type="button">Most nem</button>
+      </div>
+    </article>
+  </section>
+</body>
+</html>

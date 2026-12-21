@@ -36,6 +36,9 @@ const BASE = "/_arkestra";
 const PAGE_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "login");
 const MAX_BODY = 64 * 1024;
 const LOOPBACK = new Set(["127.0.0.1", "::1", "localhost"]);
+// The webview frame's own program files (VS Code's pre/ folder: the frame page and its service worker). They hold
+// no data, and the browser fetches the service worker without the login cookie, so these alone need no session.
+const FRAME_FILES = /^\/[a-z]+-[0-9a-f]{40}\/static\/out\/vs\/workbench\/contrib\/webview\/browser\/pre\/(index\.html|fake\.html|service-worker\.js)$/;
 
 function required(name) {
   const value = process.env[name];
@@ -110,12 +113,15 @@ function login(res, username, status, body) {
   return send(res, status, body, { "Set-Cookie": [sessionCookie(token, 12 * 60 * 60), keyCookie] });
 }
 
-const PAGES = { "/": ["index.html", "text/html; charset=utf-8"], "/login.js": ["login.js", "text/javascript"], "/login.css": ["login.css", "text/css"], "/mark.svg": ["mark.svg", "image/svg+xml"] };
+// The login page's files: plain names in server/login and its fonts folder, nothing else.
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".woff2": "font/woff2" };
 async function page(res, rel) {
-  const [file, type] = PAGES[rel];
+  const name = rel === "/" ? "index.html" : rel.slice(1);
+  const type = TYPES[path.extname(name)];
+  if (!type || !/^(fonts\/)?[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name)) return send(res, 404, { error: "not found" });
   try {
-    const data = await readFile(path.join(PAGE_DIR, file));
-    res.writeHead(200, { "Content-Type": type, "Cache-Control": "no-cache", "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'", "X-Frame-Options": "DENY" });
+    const data = await readFile(path.join(PAGE_DIR, name));
+    res.writeHead(200, { "Content-Type": type, "Cache-Control": "no-cache", "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'", "X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff" });
     res.end(data);
   } catch {
     send(res, 404, { error: "not found" });
@@ -125,10 +131,13 @@ async function page(res, rel) {
 // The gate's own routes; true when the request was one of them.
 async function gateRoute(req, res, url, token, session) {
   const route = url.pathname.slice(BASE.length) || "/";
-  if (req.method === "GET" && url.pathname.startsWith(`${BASE}/login`)) {
+  if (req.method === "GET" && url.pathname === `${BASE}/login`) {
+    res.writeHead(301, { Location: `${BASE}/login/` });
+    return res.end(), true;
+  }
+  if (req.method === "GET" && url.pathname.startsWith(`${BASE}/login/`)) {
     const rel = url.pathname.slice(`${BASE}/login`.length) || "/";
-    if (PAGES[rel]) await page(res, rel);
-    else send(res, 404, { error: "not found" });
+    await page(res, rel);
     return true;
   }
   if (!url.pathname.startsWith(`${BASE}/`)) return false;
@@ -194,7 +203,8 @@ const server = createServer(async (req, res) => {
     const token = cookieValue(req, COOKIE);
     const session = sessionFor(token);
     if (await gateRoute(req, res, url, token, session)) return;
-    if (!session) {
+    const frameFile = (req.method === "GET" || req.method === "HEAD") && FRAME_FILES.test(url.pathname) && req.url === url.pathname + url.search;
+    if (!session && !frameFile) {
       const wantsPage = req.method === "GET" && String(req.headers.accept ?? "").includes("text/html") && req.headers["sec-fetch-dest"] !== "iframe";
       if (wantsPage) {
         res.writeHead(302, { Location: `${BASE}/login/`, "Cache-Control": "no-store" });
@@ -202,7 +212,7 @@ const server = createServer(async (req, res) => {
       }
       return send(res, 401, { error: "login required" });
     }
-    track(token, req.socket);
+    if (session) track(token, req.socket);
     const upstream = request({ socketPath: SOCKET, method: req.method, path: req.url, headers: req.headers }, (answer) => {
       res.writeHead(answer.statusCode ?? 502, answer.headers);
       answer.pipe(res);
