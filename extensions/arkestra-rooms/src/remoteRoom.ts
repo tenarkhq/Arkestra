@@ -125,7 +125,19 @@ export class RemoteRoom extends Room {
 	}
 
 	/** Runs one engine turn of this room with its live events going to `sink`; the signal stops it in the engine. */
+	/** True while this page runs one of the room's turns (it shows the turn itself; other pages follow the engine's notices). */
+	streaming = 0;
+
 	private async streamed<T>(sink: TurnSink, signal: AbortSignal, run: () => Promise<T>): Promise<T> {
+		this.streaming++;
+		try {
+			return await this.streamedHere(sink, signal, run);
+		} finally {
+			this.streaming--;
+		}
+	}
+
+	private async streamedHere<T>(sink: TurnSink, signal: AbortSignal, run: () => Promise<T>): Promise<T> {
 		const events = this.engine.onTurn((roomId, agentId, event) => {
 			if (roomId === this.id) {
 				const agent: Agent = this.agents.get(agentId) ?? { id: agentId, name: agentId, detail: '', readiness: async () => ({ ready: true }), turn: async () => { } };
