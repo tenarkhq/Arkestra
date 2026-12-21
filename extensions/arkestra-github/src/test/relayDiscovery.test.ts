@@ -12,9 +12,9 @@ import { qrMatrix, qrPath } from '../qr';
 const TOKEN = 'f'.repeat(48);
 
 test('relay file: https address and a long token; anything else is not used', () => {
-	assert.deepEqual(parseRelayFile(`{ "url": "https://tenark.dev/arkestra/", "token": "${TOKEN}" }`), { url: 'https://tenark.dev/arkestra', token: TOKEN });
-	assert.equal(parseRelayFile(`{ "url": "http://tenark.dev/arkestra", "token": "${TOKEN}" }`), undefined);
-	assert.equal(parseRelayFile('{ "url": "https://tenark.dev/arkestra", "token": "short" }'), undefined);
+	assert.deepEqual(parseRelayFile(`{ "url": "https://relay.example.com/arkestra/", "token": "${TOKEN}" }`), { url: 'https://relay.example.com/arkestra', token: TOKEN });
+	assert.equal(parseRelayFile(`{ "url": "http://relay.example.com/arkestra", "token": "${TOKEN}" }`), undefined);
+	assert.equal(parseRelayFile('{ "url": "https://relay.example.com/arkestra", "token": "short" }'), undefined);
 	assert.equal(parseRelayFile('not json'), undefined);
 	assert.equal(parseRelayFile(''), undefined);
 });
@@ -38,19 +38,19 @@ function fakeSpawn(out: string | Error): (c: string, a: string[]) => ChildProces
 }
 
 test('discovery: this machine first, then the SSH machines; a machine that fails is skipped', async () => {
-	const good = `{ "url": "https://tenark.dev/arkestra", "token": "${TOKEN}" }`;
-	assert.deepEqual(await discoverRelay(async () => good, []), { url: 'https://tenark.dev/arkestra', token: TOKEN });
+	const good = `{ "url": "https://relay.example.com/arkestra", "token": "${TOKEN}" }`;
+	assert.deepEqual(await discoverRelay(async () => good, []), { url: 'https://relay.example.com/arkestra', token: TOKEN });
 	const viaSsh = await discoverRelay(async () => { throw new Error('ENOENT'); }, [
 		() => readRelayFile(fakeSpawn(new Error('ssh failed'))),
 		() => readRelayFile(fakeSpawn('')),
 		() => readRelayFile(fakeSpawn(good)),
 	]);
-	assert.deepEqual(viaSsh, { url: 'https://tenark.dev/arkestra', token: TOKEN });
+	assert.deepEqual(viaSsh, { url: 'https://relay.example.com/arkestra', token: TOKEN });
 	assert.equal(await discoverRelay(async () => undefined, [() => readRelayFile(fakeSpawn(''))]), undefined);
 });
 
 test('QR: the smallest version for the pairing link, finder patterns in three corners, quiet zone in the path', () => {
-	const link = `https://tenark.dev/arkestra/remote/app#c=${'a'.repeat(22)}&k=${'b'.repeat(43)}`;
+	const link = `https://relay.example.com/arkestra/remote/app#c=${'a'.repeat(22)}&k=${'b'.repeat(43)}`;
 	const m = qrMatrix(link);
 	assert.equal(m.length, 45); // version 7, level M
 	const finder = (x: number, y: number) => [0, 1, 2, 3, 4, 5, 6].every(i => m[y][x + i] && m[y + 6][x + i] && m[y + i][x] && m[y + i][x + 6]) && !m[y + 1][x + 1] && m[y + 3][x + 3];

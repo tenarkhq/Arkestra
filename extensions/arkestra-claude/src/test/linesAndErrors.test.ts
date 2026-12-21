@@ -94,10 +94,10 @@ test('the live follow hands over the tool lines behind each batch, a batch of to
 test('a CLI that cannot start says so in plain words: not installed here, on an SSH machine, or not allowed to run', () => {
 	assert.equal(startProblem('Claude Code', { code: 'ENOENT' })?.message, 'Claude Code is not installed on this computer. Install it or connect a machine that has it.');
 	assert.equal(startProblem('Claude Code', { code: 'EACCES' })?.message, 'Claude Code could not be started on this computer: it is not allowed to run. Reinstall it or connect a machine that has it.');
-	assert.equal(startProblem('Claude Code', { exitCode: 127 }, 'tenark-claude')?.message, 'Claude Code is not installed on tenark-claude. Install it there or choose another machine.');
-	assert.equal(startProblem('Claude Code', { exitCode: 126 }, 'tenark-claude')?.message, 'Claude Code could not be started on tenark-claude: it is not allowed to run. Reinstall it there or choose another machine.');
+	assert.equal(startProblem('Claude Code', { exitCode: 127 }, 'build-claude')?.message, 'Claude Code is not installed on build-claude. Install it there or choose another machine.');
+	assert.equal(startProblem('Claude Code', { exitCode: 126 }, 'build-claude')?.message, 'Claude Code could not be started on build-claude: it is not allowed to run. Reinstall it there or choose another machine.');
 	// ssh itself missing on this computer is not "Claude Code is not installed there"; other failures stay as they are.
-	assert.equal(startProblem('Claude Code', { code: 'ENOENT' }, 'tenark-claude'), undefined);
+	assert.equal(startProblem('Claude Code', { code: 'ENOENT' }, 'build-claude'), undefined);
 	assert.equal(startProblem('Claude Code', { exitCode: 1 }), undefined);
 });
 
@@ -108,8 +108,8 @@ test('a turn on a computer without Claude Code ends with the plain message, not 
 
 	// On an SSH machine without it the remote shell answers 127.
 	const missing = (_c: string, _a: string[], options: SpawnOptions) => spawn('sh', ['-c', 'echo "sh: 1: claude: not found" >&2; exit 127'], options);
-	const remote = new ClaudeCodeAgent({ command: 'claude', permissionMode: 'acceptEdits', cwd: () => undefined, apiKey: async () => undefined, spawn: missing, identity: { id: 'claude@tenark-claude', name: 'Claude · tenark-claude', where: 'tenark-claude' } });
+	const remote = new ClaudeCodeAgent({ command: 'claude', permissionMode: 'acceptEdits', cwd: () => undefined, apiKey: async () => undefined, spawn: missing, identity: { id: 'claude@build-claude', name: 'Claude · build-claude', where: 'build-claude' } });
 	const events: AgentEvent[] = [];
-	await assert.rejects(remote.turn({ roomId: 'r', transcript: [msg('hi')] }, e => events.push(e), new AbortController().signal), /Claude Code is not installed on tenark-claude\. Install it there or choose another machine\./);
+	await assert.rejects(remote.turn({ roomId: 'r', transcript: [msg('hi')] }, e => events.push(e), new AbortController().signal), /Claude Code is not installed on build-claude\. Install it there or choose another machine\./);
 	assert.deepEqual(events, []);
 });

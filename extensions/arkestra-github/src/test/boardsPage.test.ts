@@ -49,31 +49,31 @@ test('the Boards page draws every board and posts what the user does', () => {
 
 	const snap = sampleSnapshot();
 	const ws = boardTile({ key: 'tenarkhq/3', title: '', workspace: true, pinned: false }, snap, { kind: 'synced', at: Date.now(), live: true });
-	const other = boardTile({ key: 'csorbar/7', title: '', workspace: false, pinned: true }, sampleSnapshot({ owner: 'csorbar', number: 7, title: 'Tenark-X', url: 'https://github.com/users/csorbar/projects/7' }), undefined);
+	const other = boardTile({ key: 'octocat/7', title: '', workspace: false, pinned: true }, sampleSnapshot({ owner: 'octocat', number: 7, title: 'Demo-App', url: 'https://github.com/users/octocat/projects/7' }), undefined);
 	const unread = boardTile({ key: 'x/1', title: '', workspace: false, pinned: false }, undefined, undefined);
 	send({ type: 'data', tiles: [ws, other, unread] });
 	const page = root();
 	assert.ok(!page.includes('No boards yet'));
-	assert.ok(page.includes('Arkestra') && page.includes('Tenark-X') && page.includes('x/1'), 'every board added');
-	assert.ok(page.indexOf('Tenark-X') < page.indexOf('Arkestra'), 'pinned ones first');
-	assert.ok(page.includes('TenarkHQ/3 · this workspace') && page.includes('csorbar/7 · pinned'));
+	assert.ok(page.includes('Arkestra') && page.includes('Demo-App') && page.includes('x/1'), 'every board added');
+	assert.ok(page.indexOf('Demo-App') < page.indexOf('Arkestra'), 'pinned ones first');
+	assert.ok(page.includes('TenarkHQ/3 · this workspace') && page.includes('octocat/7 · pinned'));
 	assert.ok(page.includes('<b>4</b>items') && page.includes('<b>1</b>open') && page.includes('<b>3</b>done') && page.includes('75%'), 'counts and done %');
 	assert.ok(page.includes('data-w="75"'), 'the done bar');
 	assert.ok(page.includes('>1.0<') && page.includes('>50%<') && page.includes('lane rel'), 'the lines with their %, released ones muted');
 	assert.ok(page.includes('not read yet') && /read \d/.test(page), 'last read time');
 	assert.ok(page.includes('All <em>3</em>') && page.includes('Pinned <em>1</em>'), 'chips');
 
-	click({ open: 'csorbar/7' });
-	assert.deepEqual(posted.at(-1), { type: 'open', key: 'csorbar/7' }, 'a tile opens its board');
+	click({ open: 'octocat/7' });
+	assert.deepEqual(posted.at(-1), { type: 'open', key: 'octocat/7' }, 'a tile opens its board');
 
 	assert.ok(page.includes('data-act="remote">Remote Control and relay</button>'), 'Remote Control is reached from the page, not only the palette');
 	click({ act: 'remote' });
 	assert.deepEqual(posted.at(-1), { type: 'remote' });
 
-	click({ act: 'menu', key: 'csorbar/7' });
+	click({ act: 'menu', key: 'octocat/7' });
 	assert.ok(root().includes('role="menu"') && root().includes('>Unpin<') && root().includes('>Open on GitHub<') && root().includes('>Remove<'));
-	click({ act: 'pin', key: 'csorbar/7' });
-	assert.deepEqual(posted.at(-1), { type: 'pin', key: 'csorbar/7' });
+	click({ act: 'pin', key: 'octocat/7' });
+	assert.deepEqual(posted.at(-1), { type: 'pin', key: 'octocat/7' });
 	assert.ok(!root().includes('role="menu"'), 'the menu closes');
 	click({ act: 'menu', key: 'tenarkhq/3' });
 	assert.ok(root().includes('>Pin<') && !root().includes('>Remove<'), 'the workspace\'s own board is not removed from here');
@@ -83,27 +83,27 @@ test('the Boards page draws every board and posts what the user does', () => {
 	assert.ok(root().includes('disabled>Open on GitHub'), 'no GitHub address before the first read');
 
 	// Remove asks inside the tile first.
-	click({ act: 'remove', key: 'csorbar/7' });
-	assert.ok(root().includes('Remove “Tenark-X” from Boards? The project stays on GitHub.'));
+	click({ act: 'remove', key: 'octocat/7' });
+	assert.ok(root().includes('Remove “Demo-App” from Boards? The project stays on GitHub.'));
 	const before = posted.length;
 	click({ act: 'removeNo' });
 	assert.ok(!root().includes('from Boards?') && posted.length === before, 'cancel keeps it');
-	click({ act: 'remove', key: 'csorbar/7' });
-	click({ act: 'removeYes', key: 'csorbar/7' });
-	assert.deepEqual(posted.at(-1), { type: 'remove', key: 'csorbar/7' });
+	click({ act: 'remove', key: 'octocat/7' });
+	click({ act: 'removeYes', key: 'octocat/7' });
+	assert.deepEqual(posted.at(-1), { type: 'remove', key: 'octocat/7' });
 
 	// Search and chips.
-	input('q', 'tenark-x');
-	assert.ok(root().includes('Tenark-X') && !root().includes('TenarkHQ/3') && state.query === 'tenark-x');
+	input('q', 'demo-app');
+	assert.ok(root().includes('Demo-App') && !root().includes('TenarkHQ/3') && state.query === 'demo-app');
 	input('q', 'nothing like it');
 	assert.ok(root().includes('Nothing matches the search.'));
 	input('q', '');
 	click({ act: 'scope', v: 'pinned' });
-	assert.ok(root().includes('Tenark-X') && !root().includes('TenarkHQ/3') && state.scope === 'pinned');
+	assert.ok(root().includes('Demo-App') && !root().includes('TenarkHQ/3') && state.scope === 'pinned');
 	click({ act: 'scope', v: 'all' });
-	assert.ok(root().includes('>csorbar<') && root().includes('>tenarkhq<'), 'owner chips with more than one owner');
+	assert.ok(root().includes('>octocat<') && root().includes('>tenarkhq<'), 'owner chips with more than one owner');
 	click({ act: 'owner', v: 'tenarkhq' });
-	assert.ok(root().includes('TenarkHQ/3') && !root().includes('Tenark-X'));
+	assert.ok(root().includes('TenarkHQ/3') && !root().includes('Demo-App'));
 	click({ act: 'owner', v: 'tenarkhq' });
 
 	// The add form sits in the page.
@@ -130,9 +130,9 @@ test('the Boards page draws every board and posts what the user does', () => {
 	send({ type: 'added', key: 'tenarkhq/9' });
 	assert.ok(!root().includes('id="addIn"'), 'the form closes once added');
 	click({ act: 'addOpen' });
-	input('addIn', 'Csorbar/12');
+	input('addIn', 'Octocat/12');
 	fire('keydown', { key: 'Enter', target: { id: 'addIn' }, preventDefault() { } });
-	assert.deepEqual(posted.at(-1), { type: 'add', key: 'csorbar/12' }, 'Enter adds');
+	assert.deepEqual(posted.at(-1), { type: 'add', key: 'octocat/12' }, 'Enter adds');
 	fire('keydown', { key: 'Escape', target: { id: 'addIn' } });
 	assert.ok(!root().includes('id="addIn"'), 'Escape closes the form');
 	assert.equal(posted.filter(m => m.type === 'projects').length, 1);

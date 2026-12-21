@@ -247,7 +247,7 @@ const machineOf = (agentId: string): string | undefined => agentId.includes('@')
 
 /**
  * Each author's label in the gallery: the agent's name (its latest), with the machine when two
- * agents share a name (`Claude · tenark-claude`), and `names.unknown` for artifacts without one.
+ * agents share a name (`Claude · build-claude`), and `names.unknown` for artifacts without one.
  */
 export function authorLabels(all: readonly Pick<Artifact, 'agentId' | 'agentName' | 'versions'>[], names: { readonly unknown: string; readonly local: string }): Map<string, string> {
 	const latest = new Map<string, { name: string; at: string }>();

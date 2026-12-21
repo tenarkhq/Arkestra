@@ -59,7 +59,7 @@ test('session paths carry the room id', () => {
 test('the left column: this project first, pinned on top, then categories, newest first; other projects after', () => {
 	const state = (id: string, project: string | undefined, extra: Partial<RoomState> = {}, at = '2026-11-14T10:00:00Z'): RoomState =>
 		({ id, title: id, ...(project ? { project } : {}), roster: ['claude'], messages: [m('user', 'You', 'x', at)], ...extra });
-	const X = 'file:///srv/tenark-x', A = 'file:///home/r/ArkadeOS';
+	const X = 'file:///srv/demo-app', A = 'file:///home/r/ThirdApp';
 	const threads = [
 		state('old', X, {}, '2026-11-13T09:00:00Z'),
 		state('new', X, {}, '2026-11-14T12:00:00Z'),
@@ -74,7 +74,7 @@ test('the left column: this project first, pinned on top, then categories, newes
 	assert.deepEqual(current.uncategorized.map(t => t.id), ['new', 'old']);
 	assert.deepEqual(current.categories.map(c => [c.name, c.threads.map(t => t.id)]), [['Audit', ['audit']], ['Brief', ['brief']]]);
 	assert.equal(current.count, 5);
-	assert.deepEqual(others.map(o => [projectName(o.project), o.count]), [['ArkadeOS', 1], ['', 1]]);
+	assert.deepEqual(others.map(o => [projectName(o.project), o.count]), [['ThirdApp', 1], ['', 1]]);
 	// An archived thread leaves its project and shows only in the Archived group.
 	const withArchived = [...threads, summarize(state('gone', X, { archived: true }))];
 	assert.equal(groupThreads(withArchived, X).current.count, 5);

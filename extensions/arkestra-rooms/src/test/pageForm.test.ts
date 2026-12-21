@@ -115,16 +115,16 @@ test('a choice names the agents chosen above it ({@first}), on the page and kept
 	const spec: FormSpec = {
 		id: 'tpl', title: 'New room', submit: 'Start',
 		fields: [
-			{ kind: 'choice', id: 'first', label: 'First agent', style: 'select', value: 'c', options: [{ value: 'c', label: 'Claude · tenark-claude' }, { value: 'x', label: 'Codex · tenark-codex' }] },
-			{ kind: 'choice', id: 'second', label: 'Second agent', style: 'select', value: 'x', options: [{ value: 'c', label: 'Claude · tenark-claude' }, { value: 'x', label: 'Codex · tenark-codex' }] },
+			{ kind: 'choice', id: 'first', label: 'First agent', style: 'select', value: 'c', options: [{ value: 'c', label: 'Claude · build-claude' }, { value: 'x', label: 'Codex · build-codex' }] },
+			{ kind: 'choice', id: 'second', label: 'Second agent', style: 'select', value: 'x', options: [{ value: 'c', label: 'Claude · build-claude' }, { value: 'x', label: 'Codex · build-codex' }] },
 			{ kind: 'choice', id: 'auditors', label: 'Who audits?', options: [{ value: 'A', label: 'Only {@first}' }, { value: 'B', label: 'Only {@second}' }] },
 		],
 	};
-	assert.equal(fillLabel(spec, 'Only {@first}'), 'Only Claude · tenark-claude');
-	assert.equal(fillLabel(spec, '{@second} reviews, {@first} fixes'), 'Codex · tenark-codex reviews, Claude · tenark-claude fixes');
+	assert.equal(fillLabel(spec, 'Only {@first}'), 'Only Claude · build-claude');
+	assert.equal(fillLabel(spec, '{@second} reviews, {@first} fixes'), 'Codex · build-codex reviews, Claude · build-claude fixes');
 	assert.equal(fillLabel(spec, 'Only {@nobody}'), 'Only {@nobody}');
 	const html = formHtml(spec);
-	assert.ok(html.includes('Only Codex · tenark-codex'));
+	assert.ok(html.includes('Only Codex · build-codex'));
 	assert.ok(html.includes('data-tpl="Only {@second}"'));
 	assert.ok(FORM_CLIENT.includes("m.dataset.tpl.replace("));
 });

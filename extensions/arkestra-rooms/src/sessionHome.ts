@@ -200,7 +200,7 @@ export function elsewhere<A extends { readonly id: string }>(agentId: string, se
 
 /**
  * Moves the thread from this computer's agent to the SSH agent that has its session (the
- * user's choice: "Continue on tenark-claude"), then reads the session there. True when it moved.
+ * user's choice: "Continue on build-claude"), then reads the session there. True when it moved.
  */
 export async function continueOn(state: RoomState, from: string, to: Agent): Promise<boolean> {
 	if (!rehome(state, from, { id: to.id, name: to.name })) {

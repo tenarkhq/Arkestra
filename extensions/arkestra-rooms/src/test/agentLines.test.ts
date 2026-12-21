@@ -23,12 +23,12 @@ const NOT_HERE = 'Claude Code is not installed on this computer. Install it or c
 test('an agent\'s error in plain words: a CLI not installed (or not allowed to run) here or on the SSH machine; the rest as it was', () => {
 	assert.deepEqual(readableAgentError('spawn claude ENOENT', 'claude'), { text: NOT_HERE, missing: true });
 	assert.deepEqual(readableAgentError('spawn /usr/local/bin/codex EACCES', 'codex'), { text: 'Codex could not be started on this computer: it is not allowed to run. Reinstall it or connect a machine that has it.', missing: true });
-	assert.deepEqual(readableAgentError('sh: 1: claude: not found', 'claude@tenark-claude', 'tenark-claude'), { text: 'Claude Code is not installed on tenark-claude. Install it there or choose another machine.', missing: true });
-	assert.deepEqual(readableAgentError('bash: codex: command not found', 'codex@tenark-codex'), { text: 'Codex is not installed on tenark-codex. Install it there or choose another machine.', missing: true });
+	assert.deepEqual(readableAgentError('sh: 1: claude: not found', 'claude@build-claude', 'build-claude'), { text: 'Claude Code is not installed on build-claude. Install it there or choose another machine.', missing: true });
+	assert.deepEqual(readableAgentError('bash: codex: command not found', 'codex@build-codex'), { text: 'Codex is not installed on build-codex. Install it there or choose another machine.', missing: true });
 	// The agents say it plainly now: kept, still known as a missing CLI.
 	assert.deepEqual(readableAgentError(NOT_HERE, 'claude'), { text: NOT_HERE, missing: true });
 	// An SSH agent's spawn error is ssh's own on this computer: not "Claude Code is missing".
-	assert.deepEqual(readableAgentError('spawn ssh ENOENT', 'claude@tenark'), { text: 'spawn ssh ENOENT' });
+	assert.deepEqual(readableAgentError('spawn ssh ENOENT', 'claude@atlas'), { text: 'spawn ssh ENOENT' });
 	assert.deepEqual(readableAgentError('Invalid API key', 'claude'), { text: 'Invalid API key' });
 	assert.equal(productOf('C:\\Tools\\claude.exe'), 'Claude Code');
 	assert.equal(productOf('gemini'), undefined);
@@ -66,34 +66,34 @@ test('an error row: the notice in the error tone; with the session on an SSH mac
 	assert.equal(plain, '<div class="notice error" role="alert"><div class="eh">Claude · this machine</div><div>&lt;b&gt;quota&lt;/b&gt;</div></div>');
 	const missing = rowHtml({ type: 'error', id: 'e', agentId: 'claude', name: 'Claude', text: NOT_HERE, missing: true }, STR);
 	assert.ok(missing.includes(`<div>${NOT_HERE}</div>`) && !missing.includes('data-continue'));
-	const there = rowHtml({ type: 'error', id: 'e', agentId: 'claude', name: 'Claude', text: NOT_HERE, missing: true, home: { id: 'claude@tenark-claude', machine: 'tenark-claude' } }, STR);
-	assert.ok(there.includes('<div>Claude Code is not installed on this computer. This session runs on tenark-claude: open it from there.</div>'), there);
-	assert.ok(there.includes('<button class="chip" data-continue="claude" data-to="claude@tenark-claude">Continue on tenark-claude</button>'), there);
+	const there = rowHtml({ type: 'error', id: 'e', agentId: 'claude', name: 'Claude', text: NOT_HERE, missing: true, home: { id: 'claude@build-claude', machine: 'build-claude' } }, STR);
+	assert.ok(there.includes('<div>Claude Code is not installed on this computer. This session runs on build-claude: open it from there.</div>'), there);
+	assert.ok(there.includes('<button class="chip" data-continue="claude" data-to="claude@build-claude">Continue on build-claude</button>'), there);
 });
 
 test('where a thread whose local CLI is missing can go on: the SSH agent of the same CLI that lists its session', () => {
 	const candidates = [
-		{ agent: { id: 'codex@tenark-codex' }, sessions: [S('s1')] },
-		{ agent: { id: 'claude@tenark' }, sessions: [S('s2')] },
-		{ agent: { id: 'claude@tenark-claude' }, sessions: [S('s1', '/home/tenark-claude/tenark-dev')] },
+		{ agent: { id: 'codex@build-codex' }, sessions: [S('s1')] },
+		{ agent: { id: 'claude@atlas' }, sessions: [S('s2')] },
+		{ agent: { id: 'claude@build-claude' }, sessions: [S('s1', '/home/build-claude/demo-dev')] },
 	];
-	assert.equal(elsewhere('claude', 's1', candidates)?.id, 'claude@tenark-claude');
+	assert.equal(elsewhere('claude', 's1', candidates)?.id, 'claude@build-claude');
 	assert.equal(elsewhere('claude', 's9', candidates), undefined);
 	assert.equal(elsewhere('claude', undefined, candidates), undefined, 'a thread that continues no session');
-	assert.equal(elsewhere('claude@tenark', 's1', candidates), undefined, 'already on a machine');
+	assert.equal(elsewhere('claude@atlas', 's1', candidates), undefined, 'already on a machine');
 });
 
-test('"Continue on tenark-claude": the thread moves to the SSH agent and reads the session there, its artifacts too', async () => {
-	const server = agentOf('claude@tenark-claude', {
+test('"Continue on build-claude": the thread moves to the SSH agent and reads the session there, its artifacts too', async () => {
+	const server = agentOf('claude@build-claude', {
 		historyVersion: 3,
 		sessionHistory: async () => ({ entries: [{ role: 'user', text: 'go', id: 'u1' }, { role: 'agent', text: 'Wrote it.', id: 'a1' }], cursor: '900', meta: { model: 'claude-opus-5-5' }, lines: [write('t1', '/w/plan.md', '# Plan')] }),
 	});
-	const state = importedRoomState({ id: 'claude', name: 'Claude' }, S('s1', '/home/tenark-claude/tenark-dev'), [{ role: 'user', text: 'go', id: 'u1' }]);
+	const state = importedRoomState({ id: 'claude', name: 'Claude' }, S('s1', '/home/build-claude/demo-dev'), [{ role: 'user', text: 'go', id: 'u1' }]);
 	state.messages.push({ id: 'x', at: '2026-11-15T09:00:00Z', author: { kind: 'agent', id: 'claude', name: 'Claude' }, text: '[error] spawn claude ENOENT' });
 	assert.ok(await continueOn(state, 'claude', server));
-	assert.deepEqual(state.roster, ['claude@tenark-claude']);
-	assert.deepEqual(state.adopted!['claude@tenark-claude'], { session: 's1', cwd: '/home/tenark-claude/tenark-dev', upTo: state.messages[1].id, cursor: '900', version: 3, model: 'claude-opus-5-5' });
-	assert.deepEqual(state.produced?.map(p => [p.title, p.agentId, p.content]), [['plan.md', 'claude@tenark-claude', '# Plan']]);
+	assert.deepEqual(state.roster, ['claude@build-claude']);
+	assert.deepEqual(state.adopted!['claude@build-claude'], { session: 's1', cwd: '/home/build-claude/demo-dev', upTo: state.messages[1].id, cursor: '900', version: 3, model: 'claude-opus-5-5' });
+	assert.deepEqual(state.produced?.map(p => [p.title, p.agentId, p.content]), [['plan.md', 'claude@build-claude', '# Plan']]);
 	assert.ok(state.messages.some(m => m.text === 'Wrote it.'));
 	assert.ok(!await continueOn(state, 'claude', server), 'nothing to move any more');
 });
@@ -144,7 +144,7 @@ test('the composer label is cached with the session\'s model: a session read aga
 });
 
 test('a session folder missing on the machine says so in plain words', () => {
-	assert.equal(readableAgentError("sh: 1: cd: can't cd to /Users/roland/arktest", 'claude@tenark-claude').text,
-		"The session's folder /Users/roland/arktest does not exist on tenark-claude, so it cannot go on there. Open the session from the machine that has the folder.");
+	assert.equal(readableAgentError("sh: 1: cd: can't cd to /Users/alex/arktest", 'claude@build-claude').text,
+		"The session's folder /Users/alex/arktest does not exist on build-claude, so it cannot go on there. Open the session from the machine that has the folder.");
 	assert.match(readableAgentError('bash: line 1: cd: /x/y: No such file or directory', 'claude').text, /folder \/x\/y does not exist on this computer/);
 });

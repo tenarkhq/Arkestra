@@ -55,13 +55,13 @@ test('the composer chip: model and effort as the vendors\' apps name them, Defau
 
 test('the model menu: models with the chosen one checked, then the chosen model\'s efforts; each row says what it sets', () => {
 	const t = { model: 'Model', effort: 'Effort', default: 'Default', agentDefault: 'its own', modelDefault: 'the model\'s own' };
-	const menu = modelMenu('claude@tenark', { model: 'opus', effort: 'high' }, choices, t);
+	const menu = modelMenu('claude@atlas', { model: 'opus', effort: 'high' }, choices, t);
 	assert.deepEqual(menu.map(i => i.kind ?? `${i.checked ? '✓' : ' '}${i.label}`), ['header', ' Default', '✓Opus', ' Mini', 'sep', 'header', ' Default', ' Low', '✓High', ' Max']);
 	// A model keeps the effort (the room drops it when the new model does not know it); an effort keeps the model.
-	assert.deepEqual(menu[3].action, { type: 'choose', agentId: 'claude@tenark', model: 'mini', effort: 'high' });
-	assert.deepEqual(menu[1].action, { type: 'choose', agentId: 'claude@tenark', effort: 'high' });
-	assert.deepEqual(menu[9].action, { type: 'choose', agentId: 'claude@tenark', model: 'opus', effort: 'max' });
-	assert.deepEqual(menu[6].action, { type: 'choose', agentId: 'claude@tenark', model: 'opus' });
+	assert.deepEqual(menu[3].action, { type: 'choose', agentId: 'claude@atlas', model: 'mini', effort: 'high' });
+	assert.deepEqual(menu[1].action, { type: 'choose', agentId: 'claude@atlas', effort: 'high' });
+	assert.deepEqual(menu[9].action, { type: 'choose', agentId: 'claude@atlas', model: 'opus', effort: 'max' });
+	assert.deepEqual(menu[6].action, { type: 'choose', agentId: 'claude@atlas', model: 'opus' });
 	// A model without efforts: no effort part; nothing chosen: Default checked.
 	assert.deepEqual(modelMenu('codex', { model: 'mini' }, choices, t).map(i => i.kind ?? i.label), ['header', 'Default', 'Opus', 'Mini']);
 	assert.equal(modelMenu('codex', undefined, choices, t)[1].checked, true);

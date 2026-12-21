@@ -95,9 +95,9 @@ test('slash commands typed in the panel; unknown ones stay text', () => {
 });
 
 test('agent labels: the machine of an SSH agent, the local label for this machine', () => {
-	assert.equal(machineOf('claude@tenark-claude'), 'tenark-claude');
+	assert.equal(machineOf('claude@build-claude'), 'build-claude');
 	assert.equal(machineOf('claude'), undefined);
-	assert.equal(agentLabel('Claude · tenark-claude', 'claude@tenark-claude', 'this machine'), 'Claude · tenark-claude');
+	assert.equal(agentLabel('Claude · build-claude', 'claude@build-claude', 'this machine'), 'Claude · build-claude');
 	assert.equal(agentLabel('Claude', 'claude', 'this machine'), 'Claude · this machine');
 	assert.equal(agentTitle('Codex · dev'), 'Codex');
 	assert.equal(providerOf('codex@dev'), 'codex');
@@ -156,7 +156,7 @@ test('right panel: running tasks longest first with elapsed time, finished count
 });
 
 test('folders: a file URI as a path, the home folder as ~', () => {
-	assert.equal(folderLabel('file:///home/r/tenark-dev', '/home/r'), '~/tenark-dev');
+	assert.equal(folderLabel('file:///home/r/demo-dev', '/home/r'), '~/demo-dev');
 	assert.equal(folderLabel('/home/r', '/home/r'), '~');
 	assert.equal(folderLabel('/srv/app', '/home/r'), '/srv/app');
 	assert.equal(folderLabel('vscode-remote://ssh/x', '/home/r'), 'vscode-remote://ssh/x');
@@ -196,8 +196,8 @@ test('rows as HTML: the user bubble escaped, the answer with its agent and machi
 	assert.ok(user.startsWith('<div class="um"><div class="ub">&lt;b&gt;hi&lt;/b&gt;<br>there</div><div class="acts"><button class="act" data-copy="1" title="Copy" aria-label="Copy"><svg'), user);
 	// The message being sent has no copy button yet (it is not in the thread).
 	assert.equal(rowHtml({ type: 'user', id: 'pending', at: '', text: 'hi', attached: 0 }, S), '<div class="um"><div class="ub">hi</div></div>');
-	const agent = rowHtml({ type: 'agent', id: '2', at: '', agentId: 'claude@tenark-claude', name: 'Claude · tenark-claude', text: 'Itt vagyok.' }, S, renderMarkdown, '23:21');
-	assert.ok(agent.includes('<i class="av claude">C</i>Claude · tenark-claude'));
+	const agent = rowHtml({ type: 'agent', id: '2', at: '', agentId: 'claude@build-claude', name: 'Claude · build-claude', text: 'Itt vagyok.' }, S, renderMarkdown, '23:21');
+	assert.ok(agent.includes('<i class="av claude">C</i>Claude · build-claude'));
 	assert.ok(agent.includes('<p>Itt vagyok.</p>'));
 	assert.ok(agent.includes('<span>23:21</span>'));
 	const fold = rowHtml({ type: 'fold', id: '3', items: [{ id: '3', kind: 'task', summary: 'a <b>', done: true }, { id: '4', kind: 'task', summary: 'b', done: true }] }, S);
@@ -210,12 +210,12 @@ test('rows as HTML: the user bubble escaped, the answer with its agent and machi
 });
 
 test('composer: the agent chip with its machine, the model chip and the mode chip open popovers', () => {
-	assert.equal(agentChip('Claude', 'claude@tenark'), 'Claude · tenark');
-	assert.equal(agentChip('Claude · tenark-claude', 'claude@tenark'), 'Claude · tenark-claude');
+	assert.equal(agentChip('Claude', 'claude@atlas'), 'Claude · atlas');
+	assert.equal(agentChip('Claude · build-claude', 'claude@atlas'), 'Claude · build-claude');
 	assert.equal(agentChip('Claude Code · local', 'claude'), 'Claude Code');
 	const t = { models: 'Models', auto: 'Auto', plan: 'Plan', modelTitle: 'Model and effort', modeTitle: 'Permission mode' };
-	const one = composerRight({ roster: ['claude@tenark'], state: {} }, () => true, () => 'Opus 5.5 · High', t) as { key: string; label: string; menu: object }[];
-	assert.deepEqual(one.map(c => [c.key, c.label, c.menu]), [['model', 'Opus 5.5 · High', { menu: 'model', agentId: 'claude@tenark' }], ['mode', 'Auto', { menu: 'mode' }]]);
+	const one = composerRight({ roster: ['claude@atlas'], state: {} }, () => true, () => 'Opus 5.5 · High', t) as { key: string; label: string; menu: object }[];
+	assert.deepEqual(one.map(c => [c.key, c.label, c.menu]), [['model', 'Opus 5.5 · High', { menu: 'model', agentId: 'claude@atlas' }], ['mode', 'Auto', { menu: 'mode' }]]);
 	const two = composerRight({ roster: ['claude', 'codex'], state: { mode: 'plan' } }, () => true, () => '', t) as { label: string; menu: object }[];
 	assert.deepEqual(two.map(c => [c.label, c.menu]), [['Models', { menu: 'models' }], ['Plan', { menu: 'mode' }]]);
 	// No agent that can choose: no model chip; an empty room: no mode either.
@@ -313,7 +313,7 @@ test('the Claude app\'s artifact view block beside the user\'s words is hidden: 
 });
 
 test('pasted text keeps its words without the Claude app\'s wrapper', () => {
-	assert.equal(userWords('nézd:\n<pasted_content id="0ec0">\ncsorbar@tenarkprd:/opt$ ls\n</pasted_content>\nmi ez?'), 'nézd:\ncsorbar@tenarkprd:/opt$ ls\nmi ez?');
+	assert.equal(userWords('nézd:\n<pasted_content id="0ec0">\noctocat@prodhost:/opt$ ls\n</pasted_content>\nmi ez?'), 'nézd:\noctocat@prodhost:/opt$ ls\nmi ez?');
 	// The Claude app closes it with the id too.
 	assert.equal(userWords('\n\n<pasted_content id="0ec0">\n```\ngh auth status\n```\n</pasted_content id="0ec0">\n'), '```\ngh auth status\n```');
 });

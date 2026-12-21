@@ -27,7 +27,7 @@ export type SpawnFn = (command: string, args: string[], options: SpawnOptions) =
 export const FORWARDED_ENV = ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'CODEX_API_KEY', 'CODEX_HOME'] as const;
 
 /** Agent CLIs the probe looks for. */
-export const KNOWN_CLIS = ['claude', 'codex', 'gemini', '2ark'] as const;
+export const KNOWN_CLIS = ['claude', 'codex', 'gemini'] as const;
 
 /** POSIX single-quote quoting. */
 export function shQuote(value: string): string {

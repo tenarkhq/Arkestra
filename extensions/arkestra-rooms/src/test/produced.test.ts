@@ -37,13 +37,13 @@ test('Claude Code: Write of a page is an artifact, Bash and a code file are not;
 		claudeResult('t4', [{ type: 'text', text: 'Published: https://claude.ai/code/artifact/5f0c-aa11 (private)' }]),
 		claudeTool('t5', 'mcp__docs__Artifact', { file_path: '/home/u/out/b.md', action: 'read' }),
 	];
-	const found = artifactsFromSessionLines(lines, 'claude@tenark');
+	const found = artifactsFromSessionLines(lines, 'claude@atlas');
 	assert.deepEqual(found.map(f => [f.id, f.kind, f.title, f.url ?? '']), [
 		['t3', 'page', 'riport.html', ''],
 		['t4', 'page', 'riport.html', 'https://claude.ai/code/artifact/5f0c-aa11'],
 	]);
 	assert.equal(found[1].content, html);
-	assert.equal(found[1].agentId, 'claude@tenark');
+	assert.equal(found[1].agentId, 'claude@atlas');
 	assert.equal(found[1].at, '2026-11-15T10:01:00Z');
 	// A failed publish, or one without an address, is nothing.
 	assert.equal(artifactsFromSessionLines([claudeTool('x', 'Artifact', { file_path: 'a.html' }), claudeResult('x', 'refused')], 'claude').length, 0);

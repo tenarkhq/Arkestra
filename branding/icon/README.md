@@ -1,7 +1,7 @@
 # Arkestra app icon
 
 The mark is the Tenark Csúcs arch (stone gradient, white edge light, pink glow) holding a
-325-facet trillion-cut violet crystal: the 2ARK Ikercsúcs and the earlier Arkestra Kristály
+325-facet trillion-cut violet crystal: the Ikercsúcs and the earlier Arkestra Kristály
 made one. Direction B, approved by the owner on 2026-12-11.
 
 `gen.mjs` draws the sources: `full.svg` (full-bleed, web and phone), `maskable.svg` (the mark

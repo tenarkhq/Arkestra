@@ -1,5 +1,5 @@
 /*---------------------------------------------------------------------------------------------
- *  Arkestra. The state of a 2ARK template room: kept in the room, so it survives a restart.
+ *  Arkestra. The state of a template room: kept in the room, so it survives a restart.
  *--------------------------------------------------------------------------------------------*/
 
 import type { Role } from './signals';

@@ -16,7 +16,7 @@ const opt = (optionId: string, name: string) => ({ kind: 'option' as const, opti
 const text = (t: string) => ({ kind: 'text' as const, text: t });
 
 const snap: ProjectSnapshot = {
-	id: 'P1', owner: 'csorbar', number: 1, title: 'Tenark', url: 'https://github.com/users/csorbar/projects/1', fetchedAt: 0,
+	id: 'P1', owner: 'octocat', number: 1, title: 'Atlas', url: 'https://github.com/users/octocat/projects/1', fetchedAt: 0,
 	fields: [
 		{ id: 'S', name: 'Status', type: 'single_select', options: [{ id: 'w', name: 'Waiting' }, { id: 'p', name: 'In progress' }, { id: 'd', name: 'Done' }] },
 		{ id: 'L', name: 'Line', type: 'single_select', options: [{ id: 'l3', name: '3.2.n' }, { id: 'lb', name: 'Binance' }, { id: 'lr', name: 'release candidate' }] },

@@ -1,5 +1,5 @@
 /*---------------------------------------------------------------------------------------------
- *  Arkestra. 2ARK templates: signals, the engine with a fake IO for every room type, the run
+ *  Arkestra. Room templates: signals, the engine with a fake IO for every room type, the run
  *  in a real room with scripted agents, and the git IO in a real temporary repository.
  *--------------------------------------------------------------------------------------------*/
 
@@ -90,7 +90,7 @@ test('brief check: the fixer writes v1, FAIL goes back with the next version, PA
 	assert.equal(Object.keys(state.briefed).length, 2);
 });
 
-test('coding: assignment, slice, merge, done, tests and verification, as in 2ARK', async () => {
+test('coding: assignment, slice, merge, done, tests and verification, as the protocol says', async () => {
 	const { log, out, clear } = recorder();
 	const io = fakeIO(new Set());
 	const state = base({ code: code() });

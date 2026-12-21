@@ -1,7 +1,7 @@
 /*---------------------------------------------------------------------------------------------
  *  Arkestra. Runs a template engine in a room: every delivery becomes an instruction for one
  *  agent in the thread, each agent works through its own queue (the two work in parallel,
- *  as in 2ARK), and every answer goes back to the engine.
+ *  as in every room), and every answer goes back to the engine.
  *--------------------------------------------------------------------------------------------*/
 
 import type { AgentEvent } from '../agent';

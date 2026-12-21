@@ -70,7 +70,7 @@ export type { TaskRoom };
 
 const ACTIVE_ROOM = 'arkestra.rooms.active';
 
-/** Room lines for Plan mode; the agents read them as instructions (kept in Hungarian, like the 2ARK briefings). */
+/** Room lines for Plan mode; the agents read them as instructions (kept in Hungarian, like the room briefings). */
 const PLAN_ON = 'Plan mód: mostantól csak tervezünk. Olvashatjátok a kódot, de semmit ne módosítsatok: fájlt ne írjatok, módosító parancsot ne futtassatok. A válasz egy lépésekre bontott terv (mit, melyik fájlban, milyen sorrendben, hogyan ellenőrizzük); ha valami eldöntendő, kérdezzétek meg. A végrehajtás a felhasználó jóváhagyására indul.';
 const PLAN_OFF = 'Plan mód vége: a felhasználó jóváhagyta a tervet. Most már módosíthattok.';
 const PLAN_EXECUTE = 'Hajtsátok végre a jóváhagyott tervet, lépésenként, és a végén mondjátok el, mi készült el és hogyan ellenőriztétek.';
@@ -479,7 +479,7 @@ export function activate(context: vscode.ExtensionContext): ArkestraRoomsApi {
 	changesUi = new ChangesUi(context.globalStorageUri.fsPath, async () => (await currentRoom())?.id);
 	context.subscriptions.push(changesUi, currentChanged.event(() => changesUi?.refresh()));
 
-	// ---- 2ARK template rooms (review, coding, audit) ----------------------------------------
+	// ---- Template rooms (review, coding, audit) ----------------------------------------
 	const runs = new Map<string, TemplateRun>();
 	const ensureRun = (room: Room): TemplateRun | undefined => {
 		const state = room.state.template;
@@ -1220,7 +1220,7 @@ export function activate(context: vscode.ExtensionContext): ArkestraRoomsApi {
 		}
 	};
 
-	// A 2ARK template room from its page: the room, both agents, its folder and work trees, then its thread.
+	// A template room from its page: the room, both agents, its folder and work trees, then its thread.
 	const startTemplateRoom = async (req: TemplateRequest): Promise<void> => {
 		const room = await createRoom(req.title);
 		for (const role of ['A', 'B'] as Role[]) {

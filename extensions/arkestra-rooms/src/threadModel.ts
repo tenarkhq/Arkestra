@@ -167,7 +167,7 @@ export function machineOf(agentId: string): string | undefined {
 	return at >= 0 ? agentId.slice(at + 1) : undefined;
 }
 
-/** An answer's header: `Claude · tenark-claude`; a local agent's name gets the local label. */
+/** An answer's header: `Claude · build-claude`; a local agent's name gets the local label. */
 export function agentLabel(name: string, agentId: string, local: string): string {
 	return machineOf(agentId) || name.includes(' · ') ? name : `${name} · ${local}`;
 }
@@ -177,7 +177,7 @@ export function agentTitle(name: string): string {
 	return name.split(' · ')[0] || name;
 }
 
-/** The composer's agent chip: `Claude · tenark` for an SSH agent (its machine as named), `Claude` for a local one. */
+/** The composer's agent chip: `Claude · atlas` for an SSH agent (its machine as named), `Claude` for a local one. */
 export function agentChip(name: string, agentId: string): string {
 	const machine = machineOf(agentId);
 	return machine ? `${agentTitle(name)} · ${name.split(' · ')[1] ?? machine}` : agentTitle(name);

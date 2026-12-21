@@ -1,7 +1,7 @@
 /*---------------------------------------------------------------------------------------------
- *  Arkestra. The 2ARK room templates as a state machine: review (brief check), coding and
+ *  Arkestra. The room templates as a state machine: review (brief check), coding and
  *  code audit. After every answer the engine reads the signal line and decides who gets
- *  what next, as 2ARK's daemon does (2ark ark/server.mjs). Git, files and tests go through
+ *  what next. Git, files and tests go through
  *  the TemplateIO the room gives it; deliveries, notices and the end go to the TemplateOutput.
  *--------------------------------------------------------------------------------------------*/
 

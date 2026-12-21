@@ -13,7 +13,7 @@ import type { ThreadSummary } from '../threads';
 const NOW = Date.parse('2026-11-15T10:00:00Z');
 const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
 const DAY = 24 * 60;
-const session = (id: string, title: string, minutes: number, extra: Partial<ListedSession> = {}): ListedSession => ({ id, title, updatedAt: ago(minutes), cwd: '/home/tenark-claude/tenark-dev', ...extra });
+const session = (id: string, title: string, minutes: number, extra: Partial<ListedSession> = {}): ListedSession => ({ id, title, updatedAt: ago(minutes), cwd: '/home/build-claude/demo-dev', ...extra });
 const thread = (id: string, extra: Partial<ThreadSummary> = {}): ThreadSummary => ({ id, title: id, pinned: false, archived: false, lastAt: ago(60), agents: 1, roster: ['claude'], ...extra });
 const titles = (items: readonly GroupItem[]) => items.map(i => i.kind === 'thread' ? i.thread.title : i.entry.session.title);
 const groups = (threads: readonly ThreadSummary[], listings: readonly AgentListing[], extra: { query?: string; busy?: (id: string) => boolean; all?: readonly ThreadSummary[] } = {}) =>
@@ -21,42 +21,42 @@ const groups = (threads: readonly ThreadSummary[], listings: readonly AgentListi
 
 test('a session listed by an SSH machine and as a copy here shows once, as the SSH machine\'s', () => {
 	const listings: AgentListing[] = [
-		{ agentId: 'claude', sessions: [session('s1', 'Tenark X', 5, { elsewhere: true }), session('mac', 'Mac only', 10, { cwd: '/Users/r/x' })] },
-		{ agentId: 'claude@tenark-claude', sessions: [session('s1', 'Tenark X', 5)] },
+		{ agentId: 'claude', sessions: [session('s1', 'Demo App', 5, { elsewhere: true }), session('mac', 'Mac only', 10, { cwd: '/Users/r/x' })] },
+		{ agentId: 'claude@build-claude', sessions: [session('s1', 'Demo App', 5)] },
 	];
 	const unique = uniqueSessions(listings);
-	assert.deepEqual(unique.map(e => `${e.agentId}:${e.session.id}`).sort(), ['claude:mac', 'claude@tenark-claude:s1']);
+	assert.deepEqual(unique.map(e => `${e.agentId}:${e.session.id}`).sort(), ['claude:mac', 'claude@build-claude:s1']);
 });
 
 test('a copy here that no SSH machine lists stays out while its CLI has an SSH agent, and shows when none has', () => {
 	const copy = session('old', 'Old server thread', 50, { elsewhere: true });
-	assert.deepEqual(uniqueSessions([{ agentId: 'claude', sessions: [copy] }, { agentId: 'claude@tenark-claude', sessions: [] }]), []);
-	assert.equal(uniqueSessions([{ agentId: 'claude', sessions: [copy] }, { agentId: 'codex@tenark-codex', sessions: [] }]).length, 1);
+	assert.deepEqual(uniqueSessions([{ agentId: 'claude', sessions: [copy] }, { agentId: 'claude@build-claude', sessions: [] }]), []);
+	assert.equal(uniqueSessions([{ agentId: 'claude', sessions: [copy] }, { agentId: 'codex@build-codex', sessions: [] }]).length, 1);
 });
 
 test('every session of every machine is listed by agent kind, newest first, without importing by hand', () => {
 	const listings: AgentListing[] = [
-		{ agentId: 'claude@tenark-claude', sessions: [session('a', 'ArkadeOS', 30), session('b', 'Tenark X', 2 * DAY)] },
-		{ agentId: 'claude@tenark', sessions: [session('c', 'SlimARK-UI', 10)] },
-		{ agentId: 'codex@tenark-codex', sessions: [session('d', 'Board sync', 20)] },
+		{ agentId: 'claude@build-claude', sessions: [session('a', 'ThirdApp', 30), session('b', 'Demo App', 2 * DAY)] },
+		{ agentId: 'claude@atlas', sessions: [session('c', 'Slim-UI', 10)] },
+		{ agentId: 'codex@build-codex', sessions: [session('d', 'Board sync', 20)] },
 	];
 	const out = groups([], listings);
 	assert.deepEqual(out.map(g => g.id), ['claude', 'codex']);
-	assert.deepEqual(titles(out[0].items), ['SlimARK-UI', 'ArkadeOS', 'Tenark X']);
+	assert.deepEqual(titles(out[0].items), ['Slim-UI', 'ThirdApp', 'Demo App']);
 	assert.deepEqual(titles(out[1].items), ['Board sync']);
 	const first = out[0].items[0];
 	assert.equal(first.kind, 'session');
-	assert.equal(first.kind === 'session' && sessionRowId(first.entry.agentId, first.entry.session.id), 'claude@tenark\nc');
-	assert.equal(first.machine, 'tenark');
+	assert.equal(first.kind === 'session' && sessionRowId(first.entry.agentId, first.entry.session.id), 'claude@atlas\nc');
+	assert.equal(first.machine, 'atlas');
 	assert.equal(machineCount(out), 3, 'three machines: each row names its machine');
 	assert.equal(machineCount(groups([], [listings[0]])), 1, 'one machine: no machine label needed');
 });
 
 test('a continued session shows as its thread\'s row, also when the thread followed this machine\'s copy', () => {
-	const listings: AgentListing[] = [{ agentId: 'claude@tenark-claude', sessions: [session('s1', 'Tenark X', 1), session('s2', 'ArkadeOS', 30)] }];
-	const room = thread('Tenark X thread', { adopted: [{ agent: 'claude', session: 's1' }], lastAt: ago(3 * DAY) });
+	const listings: AgentListing[] = [{ agentId: 'claude@build-claude', sessions: [session('s1', 'Demo App', 1), session('s2', 'ThirdApp', 30)] }];
+	const room = thread('Demo App thread', { adopted: [{ agent: 'claude', session: 's1' }], lastAt: ago(3 * DAY) });
 	const out = groups([room], listings);
-	assert.deepEqual(titles(out[0].items), ['Tenark X thread', 'ArkadeOS']);
+	assert.deepEqual(titles(out[0].items), ['Demo App thread', 'ThirdApp']);
 	const row = out[0].items[0];
 	assert.equal(row.kind, 'thread');
 	assert.equal(row.at, ago(1), 'sorted by what the session wrote last');
@@ -64,23 +64,23 @@ test('a continued session shows as its thread\'s row, also when the thread follo
 });
 
 test('sections override the agent listing: a thread put into a section (or pinned, or archived) leaves the agent group and its session does not come back', () => {
-	const listings: AgentListing[] = [{ agentId: 'claude@tenark-claude', sessions: [session('s1', 'GUARDARK', 5), session('s2', '2ARK', 6), session('s3', 'Kripto', 7)] }];
+	const listings: AgentListing[] = [{ agentId: 'claude@build-claude', sessions: [session('s1', 'SECONDAPP', 5), session('s2', 'NotesApp', 6), session('s3', 'Kripto', 7)] }];
 	const all = [
-		thread('GUARDARK', { adopted: [{ agent: 'claude@tenark-claude', session: 's1' }] }),
-		thread('2ARK', { adopted: [{ agent: 'claude@tenark-claude', session: 's2' }], pinned: true }),
-		thread('Kripto', { adopted: [{ agent: 'claude@tenark-claude', session: 's3' }], archived: true }),
+		thread('SECONDAPP', { adopted: [{ agent: 'claude@build-claude', session: 's1' }] }),
+		thread('NotesApp', { adopted: [{ agent: 'claude@build-claude', session: 's2' }], pinned: true }),
+		thread('Kripto', { adopted: [{ agent: 'claude@build-claude', session: 's3' }], archived: true }),
 		thread('Plain chat', { roster: ['claude'] }),
 	];
-	const layout = layoutThreads(all, [{ id: 'sec', name: 'Trading', threadIds: ['GUARDARK'] }]);
+	const layout = layoutThreads(all, [{ id: 'sec', name: 'Trading', threadIds: ['SECONDAPP'] }]);
 	const out = groups(layout.unsectioned, listings, { all });
 	assert.deepEqual(out.map(g => [g.id, titles(g.items)]), [['claude', ['Plain chat']]]);
-	assert.deepEqual(layout.sections[0].threads.map(t => t.title), ['GUARDARK']);
-	assert.deepEqual(layout.pinned.map(t => t.title), ['2ARK']);
+	assert.deepEqual(layout.sections[0].threads.map(t => t.title), ['SECONDAPP']);
+	assert.deepEqual(layout.pinned.map(t => t.title), ['NotesApp']);
 });
 
 test('Arkestra\'s own threads fold into the group of their agent; several kinds of agents and none have their own groups, last', () => {
-	assert.equal(threadGroup(thread('a', { roster: ['codex@tenark-codex'] })), 'codex');
-	assert.equal(threadGroup(thread('b', { roster: ['claude', 'claude@tenark-claude'] })), 'claude');
+	assert.equal(threadGroup(thread('a', { roster: ['codex@build-codex'] })), 'codex');
+	assert.equal(threadGroup(thread('b', { roster: ['claude', 'claude@build-claude'] })), 'claude');
 	assert.equal(threadGroup(thread('c', { roster: ['claude', 'codex'] })), 'several');
 	assert.equal(threadGroup(thread('d', { roster: [] })), 'other');
 	assert.equal(threadGroup(thread('e', { roster: ['claude', 'codex'], adopted: [{ agent: 'codex@x', session: 's' }] })), 'codex', 'a continued session decides');
@@ -88,7 +88,7 @@ test('Arkestra\'s own threads fold into the group of their agent; several kinds 
 });
 
 test('the last 30 days show; older ones wait behind "Show older"; a search finds them all, and finds session rows', () => {
-	const listings: AgentListing[] = [{ agentId: 'claude@tenark-claude', sessions: [session('n', 'Ezek plusz usage', 60), session('o', 'Tőkeáttételes kalkulátor', 40 * DAY)] }];
+	const listings: AgentListing[] = [{ agentId: 'claude@build-claude', sessions: [session('n', 'Ezek plusz usage', 60), session('o', 'Tőkeáttételes kalkulátor', 40 * DAY)] }];
 	const out = groups([thread('Ancient chat', { lastAt: ago(90 * DAY) }), thread('Empty chat', { lastAt: '' })], listings);
 	assert.deepEqual(titles(out[0].items), ['Ezek plusz usage', 'Empty chat']);
 	assert.deepEqual(titles(out[0].older), ['Tőkeáttételes kalkulátor', 'Ancient chat']);
@@ -98,7 +98,7 @@ test('the last 30 days show; older ones wait behind "Show older"; a search finds
 });
 
 test('running: a busy thread, or a session whose file changed in the last two minutes', () => {
-	const listings: AgentListing[] = [{ agentId: 'codex@tenark-codex', sessions: [session('live', 'Live', 1), session('idle', 'Idle', 3)] }];
+	const listings: AgentListing[] = [{ agentId: 'codex@build-codex', sessions: [session('live', 'Live', 1), session('idle', 'Idle', 3)] }];
 	const out = groups([thread('Busy', { roster: ['codex'] })], listings, { busy: id => id === 'Busy' });
 	assert.deepEqual(out[0].items.map(i => [titles([i])[0], i.running]), [['Live', true], ['Idle', false], ['Busy', true]]);
 });
@@ -106,7 +106,7 @@ test('running: a busy thread, or a session whose file changed in the last two mi
 test('a thread outside the agent groups knows its agent and machine: its continued session first, else its only agent', async () => {
 	const { threadMachine } = await import('../leftBar');
 	const t = (roster: string[], adopted?: { agent: string; session: string }[]) => ({ id: 'x', title: 'x', pinned: false, archived: false, lastAt: '', agents: roster.length, roster, ...(adopted ? { adopted } : {}) });
-	assert.deepEqual([threadGroup(t(['claude@tenark-claude'], [{ agent: 'claude@tenark-claude', session: 's' }])), threadMachine(t(['claude@tenark-claude'], [{ agent: 'claude@tenark-claude', session: 's' }]))], ['claude', 'tenark-claude']);
+	assert.deepEqual([threadGroup(t(['claude@build-claude'], [{ agent: 'claude@build-claude', session: 's' }])), threadMachine(t(['claude@build-claude'], [{ agent: 'claude@build-claude', session: 's' }]))], ['claude', 'build-claude']);
 	assert.deepEqual([threadGroup(t(['codex'])), threadMachine(t(['codex']))], ['codex', 'local']);
 	assert.deepEqual([threadGroup(t(['claude', 'codex'])), threadMachine(t(['claude', 'codex']))], ['several', undefined]);
 });
@@ -167,7 +167,7 @@ test('sub-threads: nothing started anything: the lists as they were', () => {
 test('sub-threads: Codex names the parent thread; a Claude linked session its starter\'s desktop-app id', () => {
 	const listings: AgentListing[] = [
 		{ agentId: 'codex', sessions: [session('t1', 'main', 1), session('t2', 'explorer', 1, { parent: 't1' })] },
-		{ agentId: 'claude@tenarkprd', sessions: [session('p1', 'parent', 5, { host: 'local_aaa' }), session('c1', 'child', 2, { parentHost: 'local_aaa' }), session('c2', 'orphan', 2, { parentHost: 'local_zzz' })] },
+		{ agentId: 'claude@prodhost', sessions: [session('p1', 'parent', 5, { host: 'local_aaa' }), session('c1', 'child', 2, { parentHost: 'local_aaa' }), session('c2', 'orphan', 2, { parentHost: 'local_zzz' })] },
 	];
 	assert.equal(parentOf(listings[0].sessions[1], {}, listings), 't1');
 	assert.equal(parentOf(listings[1].sessions[1], {}, listings), 'p1');
@@ -176,9 +176,9 @@ test('sub-threads: Codex names the parent thread; a Claude linked session its st
 	assert.equal(parentOf(listings[1].sessions[2], { local_zzz: 'p9' }, listings), 'p9');
 	const started = starters(listings, {});
 	assert.deepEqual(sessionFamily('codex', 't2', started), { self: ['codex\nt2'], parent: 'codex\nt1' });
-	assert.deepEqual(sessionFamily('claude@tenarkprd', 'c1', started), { self: ['claude\nc1'], parent: 'claude\np1' });
+	assert.deepEqual(sessionFamily('claude@prodhost', 'c1', started), { self: ['claude\nc1'], parent: 'claude\np1' });
 	// A thread continuing a session takes that session's starter.
-	assert.deepEqual(threadFamily(thread('room', { adopted: [{ agent: 'claude@tenarkprd', session: 'c1' }] } as Partial<ThreadSummary>), started), { self: ['claude\nc1'], parent: 'claude\np1' });
+	assert.deepEqual(threadFamily(thread('room', { adopted: [{ agent: 'claude@prodhost', session: 'c1' }] } as Partial<ThreadSummary>), started), { self: ['claude\nc1'], parent: 'claude\np1' });
 });
 
 test('sub-threads: the desktop-app ids are learned and kept, the same map when nothing is new', () => {

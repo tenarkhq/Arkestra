@@ -187,7 +187,7 @@ test('a session another app runs now is not started a second time; a follow of i
 	assert.equal(runningElsewhere('{"type":"result"}', id), undefined);
 	assert.equal(runningElsewhere(`1340170 /home/r/.claude/remote/ccd-cli/2.1.321-3fb3 --output-format stream-json --resume=${id}\n`, id), 'the Claude desktop app');
 	assert.equal(runningElsewhere(`77 /usr/bin/node /home/r/.local/bin/claude --resume ${id}`, id), 'another Claude Code');
-	assert.match(openElsewhere('the Claude desktop app', 'tenark-claude').message, /open in the Claude desktop app on tenark-claude/);
+	assert.match(openElsewhere('the Claude desktop app', 'build-claude').message, /open in the Claude desktop app on build-claude/);
 });
 
 test('claude.ai sessions: the sign-in is read, never refreshed; names and archive state come from the account list', async () => {
