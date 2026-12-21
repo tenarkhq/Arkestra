@@ -119,6 +119,29 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 			return [api.registerAgent(withActions(remoteAgent, actions(machine.id))), { dispose: () => remoteAgent.dispose() }];
 		});
 	};
+	// The browser edition's room engine runs the turns itself: it gets the settings and key the editor holds.
+	const pushEngine = async () => {
+		if (!api.configureEngine) {
+			return;
+		}
+		const auth = await base.auth();
+		const mode = config().get<string>('auth') === 'apiKey' ? 'apiKey' : auth.mode;
+		const key = auth.mode === 'apiKey' ? auth.key : await context.secrets.get(KEY);
+		const sshCommand = vscode.workspace.getConfiguration('arkestra.connections').get<string>('sshCommand') || 'ssh';
+		api.configureEngine('codex', [
+			{ id: agent.id, type: 'codex', command: base.command, model: base.model, sandbox: base.sandbox, auth: auth.mode, apiKey: auth.mode === 'apiKey' ? auth.key : undefined, cwd: base.cwd(), apiKeyHome: base.apiKeyHome, rules: api.permissions?.rules('local') },
+			...(connections?.machines() ?? []).map(machine => ({
+				id: `codex@${machine.id}`, type: 'codex', name: `Codex · ${machine.name}`, where: machine.name, machine, sshCommand,
+				command: base.command, model: base.model, sandbox: base.sandbox, auth: mode, apiKey: mode === 'apiKey' ? key : undefined,
+				rules: api.permissions?.rules(machine.id),
+			})),
+		]);
+	};
+	void pushEngine();
+	context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(e => { if (e.affectsConfiguration('arkestra.codex') || e.affectsConfiguration('arkestra.connections') || e.affectsConfiguration('arkestra.permissions')) { void pushEngine(); } }), context.secrets.onDidChange(() => void pushEngine()));
+	if (connections) {
+		context.subscriptions.push(connections.onDidChangeMachines(() => void pushEngine()));
+	}
 	syncRemote();
 	if (connections) {
 		context.subscriptions.push(connections.onDidChangeMachines(syncRemote), { dispose: () => remote.forEach(d => d.dispose()) });

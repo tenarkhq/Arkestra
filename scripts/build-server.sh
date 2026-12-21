@@ -32,3 +32,8 @@ RELEASE_VERSION="${MS_TAG}$( printf "%04d" $(( $(date +%-j) * 24 + $(date +%-H) 
 export MS_TAG MS_COMMIT RELEASE_VERSION
 # Anything but "no" leaves out the desktop packing in VSCodium's build.sh.
 CI_BUILD=yes bash ./build.sh
+
+# The room engine (docs/engine.md): one Node file beside the server, built from the extensions' own sources.
+mkdir -p vscode-reh-web-linux-x64/arkestra-engine
+vscode/build/node_modules/.bin/esbuild /src/engine/src/main.ts --bundle --platform=node --format=esm --target=node22 \
+  --tsconfig-raw='{}' --log-level=error --outfile=vscode-reh-web-linux-x64/arkestra-engine/arkestra-engine.mjs

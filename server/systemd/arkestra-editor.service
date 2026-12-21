@@ -2,7 +2,8 @@
 # /run/arkestra, which only this account can open; arkestra.service (the login gate) is its only way in.
 [Unit]
 Description=Arkestra editor server
-After=network.target
+After=network.target arkestra-engine.service
+Wants=arkestra-engine.service
 
 [Service]
 User=arkestra
@@ -13,6 +14,8 @@ RuntimeDirectoryMode=0700
 RuntimeDirectoryPreserve=yes
 WorkingDirectory=~
 Environment=PATH=/home/arkestra/.local/bin:/usr/local/bin:/usr/bin:/bin
+# The pages' rooms extension runs its rooms in the room engine (arkestra-engine.service).
+Environment=ARKESTRA_ENGINE_SOCKET=/run/arkestra/engine.sock
 ExecStartPre=/bin/rm -f /run/arkestra/editor.sock
 ExecStart=/opt/arkestra/editor/bin/arkestra-server --socket-path /run/arkestra/editor.sock --without-connection-token --telemetry-level off --accept-server-license-terms
 Restart=on-failure

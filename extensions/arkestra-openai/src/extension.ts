@@ -46,7 +46,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 	const api = await rooms.activate();
 	const config = () => vscode.workspace.getConfiguration('arkestra.openai');
 
-	const agent = new OpenAIAgent({
+	const options: OpenAIOptions = {
 		get model() { return config().get<string>('model') || 'gpt-6.2-astra'; },
 		get baseUrl() { return config().get<string>('baseUrl') || 'https://api.openai.com/v1'; },
 		get reasoningEffort() {
@@ -54,8 +54,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 			return effort && effort !== 'default' ? effort as OpenAIOptions['reasoningEffort'] : undefined;
 		},
 		apiKey: () => Promise.resolve(context.secrets.get(KEY)),
-	});
+	};
+	const agent = new OpenAIAgent(options);
 
+	// The browser edition's room engine runs the turns itself: it gets the settings and key the editor holds.
+	const pushEngine = async () => api.configureEngine?.('openai', [{
+		id: agent.id, type: 'openai', model: options.model, baseUrl: options.baseUrl, reasoningEffort: options.reasoningEffort, apiKey: await context.secrets.get(KEY),
+	}]);
+	void pushEngine();
+	context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(e => { if (e.affectsConfiguration('arkestra.openai')) { void pushEngine(); } }), context.secrets.onDidChange(() => void pushEngine()));
 	context.subscriptions.push(
 		api.registerAgent(withActions(agent, (readiness): Action[] => {
 			switch (readiness.fix) {
