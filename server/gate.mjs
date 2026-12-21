@@ -13,7 +13,7 @@
 import { createServer, request } from "node:http";
 import { connect } from "node:net";
 import { createHmac, randomBytes } from "node:crypto";
-import { readFile, writeFile, mkdir } from "node:fs/promises";
+import { readFile, writeFile, mkdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -49,6 +49,15 @@ if (!LOOPBACK.has(HOST)) throw new Error(`ARKESTRA_HOST must be loopback (a TLS 
 
 const auth = new AuthStore(AUTH_FILE);
 await auth.load();
+// auth-setup.mjs may replace the record while the gate runs: a login reads the newest file, no restart needed.
+let authStamp = (await stat(AUTH_FILE).catch(() => null))?.mtimeMs ?? 0;
+async function freshAuth() {
+  const stamp = (await stat(AUTH_FILE).catch(() => null))?.mtimeMs ?? 0;
+  if (stamp !== authStamp) {
+    authStamp = stamp;
+    await auth.load();
+  }
+}
 const storageSecret = await loadOrCreateSecret(KEY_FILE);
 
 async function loadOrCreateSecret(file) {
@@ -143,6 +152,7 @@ async function gateRoute(req, res, url, token, session) {
   if (!url.pathname.startsWith(`${BASE}/`)) return false;
   if (req.method === "GET" && route === "/state") return send(res, 200, publicState(auth, session)), true;
   if (req.method !== "POST") return send(res, 405, { error: "method not allowed" }), true;
+  await freshAuth();
   if (route === "/login") {
     const body = await readJson(req);
     const username = String(body.username ?? "").slice(0, 64);
