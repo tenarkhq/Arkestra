@@ -12,6 +12,12 @@ import { AgentRegistry, type Agent, type AgentEvent } from '../../extensions/ark
 import { Peer } from '../../extensions/arkestra-rooms/src/engineWire';
 import { ClaudeCodeAgent } from '../../extensions/arkestra-claude/src/claudeCode';
 import { CodexAgent } from '../../extensions/arkestra-codex/src/codexAgent';
+import { OpenAIAgent } from '../../extensions/arkestra-openai/src/openaiAgent';
+import { AcpAgent } from '../../extensions/arkestra-acp/src/acpAgent';
+import { remoteFiles } from '../../extensions/arkestra-acp/src/host';
+import { remoteSpawn, type Machine } from '../../extensions/arkestra-connections/src/ssh';
+import { decide, fromAcpToolCall, type PermissionRequest } from '../../extensions/arkestra-rooms/src/permissions';
+import { homedir } from 'node:os';
 
 const SOCKET = process.env.ARKESTRA_ENGINE_SOCKET;
 const ROOMS = process.env.ARKESTRA_ROOMS_DIR;
@@ -33,8 +39,24 @@ const broadcast = (notice: { event: string; [key: string]: unknown }) => pages.f
 /** One page's answer, or undefined when no page is there to answer (the page was closed mid-turn). */
 async function ask<T>(roomId: string, method: string, params: unknown): Promise<T | undefined> {
 	const peer = [owner.get(roomId), ...pages].find(p => p && !p.closed);
-	return peer ? await peer.request<T>(method, params).catch(() => undefined) : undefined;
+	if (!peer) {
+		return undefined;
+	}
+	const answer = peer.request<T>(method, params).catch(() => undefined);
+	// A permission waits for the user; the page's other answers come at once, and a page that hangs does not stop the turn.
+	return method === 'hook.permission' ? await answer : await Promise.race([answer, new Promise<undefined>(r => setTimeout(r, 30_000).unref())]);
 }
+
+/** One room's saves one after another: two at once would race over the same temporary file. */
+const saving = new Map<string, Promise<void>>();
+function save(room: Room): void {
+	const next = (saving.get(room.id) ?? Promise.resolve()).then(() => store.save(room.state)).catch(e => console.error(`arkestra-engine: saving ${room.id}: ${(e as Error).message}`));
+	saving.set(room.id, next);
+	void next.finally(() => saving.get(room.id) === next && saving.delete(room.id));
+}
+
+// A failure in one turn or one save is logged; the engine and the other rooms go on.
+process.on('unhandledRejection', e => console.error('arkestra-engine:', e));
 
 function track(room: Room): Room {
 	rooms.set(room.id, room);
@@ -42,7 +64,7 @@ function track(room: Room): Room {
 	room.forAgent = async (agent, messages) => await ask<Message[]>(room.id, 'hook.forAgent', { roomId: room.id, agentId: agent.id, messages }) ?? messages;
 	room.afterTurn = async (agent, reply) => { await ask(room.id, 'hook.afterTurn', { roomId: room.id, agentId: agent.id, reply }); };
 	room.onDidChange(() => {
-		void store.save(room.state);
+		save(room);
 		broadcast({ event: 'room', state: room.state });
 	});
 	return room;
@@ -62,46 +84,100 @@ async function roomOf(id: string): Promise<Room> {
 
 // ---- the agents, built from what the pages' adapters send (their settings and keys live in the editor)
 
-interface AgentConfig { readonly command?: string; readonly model?: string; readonly permissionMode?: string; readonly sandbox?: CodexSandbox; readonly auth?: string; readonly apiKey?: string; readonly cwd?: string; readonly apiKeyHome?: string; readonly rules?: { allow: string[]; deny: string[] } }
 type CodexSandbox = 'read-only' | 'workspace-write' | 'danger-full-access';
-const configs = new Map<string, AgentConfig>();
-const built = new Map<string, { dispose(): void }>();
+type Rules = { allow: string[]; deny: string[] };
+/** One agent as an adapter describes it: its kind, where it runs (an SSH machine, or here) and its settings. */
+interface AgentSpec {
+	readonly id: string;
+	readonly type: 'claude' | 'codex' | 'acp' | 'openai';
+	readonly name?: string; readonly where?: string;
+	readonly machine?: Machine; readonly sshCommand?: string;
+	readonly command?: string; readonly args?: string[]; readonly env?: Record<string, string>;
+	readonly model?: string; readonly permissionMode?: string; readonly sandbox?: CodexSandbox; readonly auth?: string; readonly apiKey?: string;
+	readonly cwd?: string; readonly apiKeyHome?: string; readonly rules?: Rules; readonly root?: string;
+	readonly baseUrl?: string; readonly reasoningEffort?: 'low' | 'medium' | 'high';
+}
+/** Each adapter's agents (its owner name: claude, codex, acp, openai), as sent and as built. */
+const owners = new Map<string, Map<string, { json: string; registration: { dispose(): void }; agent: Agent }>>();
 
-function build(kind: string, c: AgentConfig): Agent | undefined {
-	const cwd = () => c.cwd;
-	if (kind === 'claude') {
-		return new ClaudeCodeAgent({
-			command: c.command || 'claude', model: c.model, permissionMode: c.permissionMode || 'acceptEdits', cwd,
-			permissionRules: () => c.rules ?? { allow: [], deny: [] },
-			apiKey: async () => c.auth === 'subscription' ? undefined : c.apiKey,
-		});
-	}
-	if (kind === 'codex') {
-		return new CodexAgent({
-			command: c.command || 'codex', model: c.model, sandbox: c.sandbox || 'workspace-write', cwd,
-			apiKeyHome: c.apiKeyHome || path.join(ROOMS!, '..', 'codex-home'),
-			auth: async () => c.auth === 'subscription' ? { mode: 'subscription' } : (c.auth === 'apiKey' || c.apiKey) ? { mode: 'apiKey', key: c.apiKey } : { mode: 'subscription' },
-			permissions: {
-				active: () => !!c.rules && c.rules.allow.length + c.rules.deny.length > 0,
-				ask: async (request, signal) => {
-					const roomId = [...running.entries()].find(([, a]) => a.signal === signal)?.[0] ?? '';
-					return await ask<'allow' | 'deny'>(roomId, 'hook.permission', { agent: 'Codex', machine: 'local', request }) ?? undefined;
+const roomOfSignal = (signal: AbortSignal) => [...running.entries()].find(([, a]) => a.signal === signal)?.[0] ?? '';
+const askPage = async (signal: AbortSignal, agent: string, machine: string, request: PermissionRequest) =>
+	await ask<'allow' | 'deny'>(roomOfSignal(signal), 'hook.permission', { agent, machine, request }) ?? undefined;
+
+function build(s: AgentSpec): Agent {
+	const machineId = s.machine?.id ?? 'local';
+	const spawn = s.machine ? remoteSpawn(s.machine, { ssh: s.sshCommand || 'ssh' }) : undefined;
+	const identity = s.machine ? { id: s.id, name: s.name ?? s.id, where: s.where ?? s.machine.name } : undefined;
+	const rules = s.rules ?? { allow: [], deny: [] };
+	switch (s.type) {
+		case 'claude':
+			return new ClaudeCodeAgent({
+				command: s.command || 'claude', model: s.model, permissionMode: s.permissionMode || 'acceptEdits', cwd: () => s.machine ? undefined : s.cwd,
+				permissionRules: () => rules, apiKey: async () => s.auth === 'apiKey' || (!s.machine && s.auth !== 'subscription') ? s.apiKey : undefined,
+				...(spawn ? { spawn, identity } : {}),
+			});
+		case 'codex':
+			return new CodexAgent({
+				command: s.command || 'codex', model: s.model, sandbox: s.sandbox || 'workspace-write', cwd: () => s.machine ? undefined : s.cwd,
+				apiKeyHome: s.machine ? '~/.arkestra/codex-home' : s.apiKeyHome || path.join(ROOMS!, '..', 'codex-home'),
+				auth: async () => s.auth === 'apiKey' && s.apiKey ? { mode: 'apiKey', key: s.apiKey } : { mode: 'subscription' },
+				permissions: { active: () => rules.allow.length + rules.deny.length > 0, ask: (request, signal) => askPage(signal, s.name ?? 'Codex', machineId, request) },
+				...(spawn ? { spawn, identity } : {}),
+			});
+		case 'openai':
+			return new OpenAIAgent({ model: s.model || 'gpt-6.2-astra', baseUrl: s.baseUrl || 'https://api.openai.com/v1', reasoningEffort: s.reasoningEffort, apiKey: async () => s.apiKey });
+		case 'acp': {
+			let remoteCwd: Promise<string> | undefined;
+			return new AcpAgent({
+				id: s.id, name: s.name ?? s.id, command: s.command ?? '', args: s.args ?? [], env: s.env, where: s.where ?? machineId,
+				cwd: async () => !spawn ? s.cwd || homedir() : await (remoteCwd ??= new Promise<string>((resolve, reject) => {
+					const child = spawn('pwd', [], { stdio: ['ignore', 'pipe', 'pipe'] });
+					let out = '';
+					child.stdout?.on('data', d => out += d);
+					child.on('error', reject);
+					child.on('close', code => code === 0 && out.trim() ? resolve(out.trim()) : reject(new Error('pwd failed')));
+				})),
+				...(spawn ? { spawn, remote: true, files: remoteFiles(spawn) } : {}),
+				askPermission: async (agentName, _title, options, signal, toolCall) => {
+					const decision = await askPage(signal, agentName, machineId, fromAcpToolCall(toolCall as Parameters<typeof fromAcpToolCall>[0]));
+					const kinds = decision === 'allow' ? ['allow_once', 'allow_always'] : decision === 'deny' ? ['reject_once', 'reject_always'] : [];
+					return kinds.map(k => options.find(o => o.kind === k)).find(Boolean)?.optionId;
 				},
-			},
-		});
+				refuses: request => decide(rules, request, s.root) === 'deny',
+			});
+		}
 	}
-	return undefined;
 }
 
-function configure(kind: string, c: AgentConfig): void {
-	if (JSON.stringify(configs.get(kind)) === JSON.stringify(c)) {
-		return;
+/** An adapter's whole list: changed agents are built again, the ones it no longer sends go. */
+function configure(owner: string, specs: AgentSpec[]): void {
+	const mine = owners.get(owner) ?? new Map();
+	owners.set(owner, mine);
+	const keep = new Set(specs.map(s => s.id));
+	for (const [id, b] of mine) {
+		if (!keep.has(id)) {
+			b.registration.dispose();
+			(b.agent as { dispose?(): void }).dispose?.();
+			mine.delete(id);
+		}
 	}
-	configs.set(kind, c);
-	built.get(kind)?.dispose();
-	const agent = build(kind, c);
-	if (agent) {
-		built.set(kind, registry.register(agent));
+	for (const spec of specs) {
+		const json = JSON.stringify(spec);
+		const old = mine.get(spec.id);
+		if (old?.json === json) {
+			continue;
+		}
+		if (old) {
+			old.registration.dispose();
+			(old.agent as { dispose?(): void }).dispose?.();
+		}
+		try {
+			const agent = build(spec);
+			mine.set(spec.id, { json, agent, registration: registry.register(agent) });
+		} catch (e) {
+			console.error(`arkestra-engine: agent ${spec.id}: ${(e as Error).message}`);
+			mine.delete(spec.id);
+		}
 	}
 }
 
@@ -141,7 +217,7 @@ function update(room: Room, from: RoomState): void {
 
 async function handle(peer: Peer, method: string, p: any): Promise<unknown> {
 	switch (method) {
-		case 'config.set': configure(p.kind, p.config ?? {}); return true;
+		case 'config.set': configure(p.owner, p.agents ?? []); return true;
 		case 'rooms.list': {
 			const saved = await store.list();
 			return saved.map(s => rooms.get(s.id)?.state ?? s);
@@ -150,7 +226,8 @@ async function handle(peer: Peer, method: string, p: any): Promise<unknown> {
 		case 'room.get': return (await roomOf(p.id).catch(() => undefined))?.state ?? null;
 		case 'room.create': {
 			const room = rooms.get(p.state.id) ?? track(new Room(p.state, registry));
-			await store.save(room.state);
+			save(room);
+			await saving.get(room.id);
 			broadcast({ event: 'room', state: room.state });
 			return room.state;
 		}
@@ -161,7 +238,8 @@ async function handle(peer: Peer, method: string, p: any): Promise<unknown> {
 				update(known, p.state);
 			} else {
 				const room = track(new Room(p.state, registry));
-				await store.save(room.state);
+				save(room);
+				await saving.get(room.id);
 				broadcast({ event: 'room', state: room.state });
 			}
 			return true;

@@ -105,18 +105,31 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 			return [api.registerAgent(withActions(new ClaudeCodeAgent(options), actions(machine.id)))];
 		});
 	};
+	// The browser edition's room engine runs the turns itself: it gets the settings and key the editor holds.
+	const pushEngine = async () => {
+		if (!api.configureEngine) {
+			return;
+		}
+		const auth = config().get<string>('auth') || 'auto';
+		const key = await base.apiKey();
+		const sshCommand = vscode.workspace.getConfiguration('arkestra.connections').get<string>('sshCommand') || 'ssh';
+		api.configureEngine('claude', [
+			{ id: agent.id, type: 'claude', command: base.command, model: base.model, permissionMode: base.permissionMode, auth, apiKey: key, cwd: base.cwd(), rules: base.permissionRules?.() },
+			...(connections?.machines() ?? []).map(machine => ({
+				id: `claude@${machine.id}`, type: 'claude', name: `Claude · ${machine.name}`, where: machine.name, machine, sshCommand,
+				command: base.command, model: base.model, permissionMode: base.permissionMode, auth, apiKey: auth === 'apiKey' ? key : undefined,
+				rules: api.permissions?.rules(machine.id),
+			})),
+		]);
+	};
+	void pushEngine();
+	context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(e => { if (e.affectsConfiguration('arkestra.claude') || e.affectsConfiguration('arkestra.connections') || e.affectsConfiguration('arkestra.permissions')) { void pushEngine(); } }), context.secrets.onDidChange(() => void pushEngine()));
 	syncRemote();
 	if (connections) {
+		context.subscriptions.push(connections.onDidChangeMachines(() => void pushEngine()));
 		context.subscriptions.push(connections.onDidChangeMachines(syncRemote), { dispose: () => remote.forEach(d => d.dispose()) });
 	}
 
-	// The browser edition's room engine runs the turns itself: it gets the settings and key the editor holds.
-	const pushEngine = async () => api.configureEngine?.('claude', {
-		command: base.command, model: base.model, permissionMode: base.permissionMode, auth: config().get<string>('auth') || 'auto',
-		apiKey: await base.apiKey(), cwd: base.cwd(), rules: base.permissionRules?.(),
-	});
-	void pushEngine();
-	context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(e => { if (e.affectsConfiguration('arkestra.claude')) { void pushEngine(); } }), context.secrets.onDidChange(() => void pushEngine()));
 	context.subscriptions.push(
 		api.registerAgent(withActions(agent, actions('local'))),
 		vscode.commands.registerCommand('arkestra.claude.setApiKey', async () => {

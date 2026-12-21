@@ -136,6 +136,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 		}
 		registered = [];
 		const machines = new Set(connections?.machines().map(m => m.id) ?? []);
+		const engineAgents: Record<string, unknown>[] = [];
+		const sshCommand = vscode.workspace.getConfiguration('arkestra.connections').get<string>('sshCommand') || 'ssh';
 		for (const entry of readAgents(config().get('agents'))) {
 			const spawn = entry.machine === 'local' ? undefined : connections?.spawnFor(entry.machine);
 			if (entry.machine !== 'local' && (!machines.has(entry.machine) || !spawn)) {
@@ -152,12 +154,20 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 				...(spawn ? { spawn, remote: true, files: remoteFiles(spawn) } : {}),
 				...permissionsFor(entry.machine),
 			});
+			// The browser edition's room engine runs the turns itself; the machine's own SSH settings go with it.
+			engineAgents.push({
+				id: registryId(entry), type: 'acp', name: entry.name, command: entry.command, args: entry.args, env: entry.env, where: machineName(entry.machine),
+				machine: entry.machine === 'local' ? undefined : connections?.machines().find(m => m.id === entry.machine), sshCommand,
+				cwd: entry.machine === 'local' ? vscode.workspace.workspaceFolders?.[0]?.uri.fsPath : undefined,
+				rules: api.permissions?.rules(entry.machine), root: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
+			});
 			try {
 				registered.push({ agent, registration: api.registerAgent(wrap(agent, entry)) });
 			} catch {
 				agent.dispose(); // an id another adapter already uses
 			}
 		}
+		api.configureEngine?.('acp', engineAgents);
 	};
 	sync();
 

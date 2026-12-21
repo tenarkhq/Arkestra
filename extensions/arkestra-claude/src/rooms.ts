@@ -167,7 +167,8 @@ export interface AgentChoices {
 
 export interface ArkestraRoomsApi {
 	registerAgent(agent: Agent): { dispose(): void };
-	configureEngine?(kind: string, config: Record<string, unknown>): void;
+	/** The browser edition's room engine runs the turns: an adapter's whole list of agents, with settings and keys. */
+	configureEngine?(owner: string, agents: readonly Record<string, unknown>[]): void;
 	/** Absent in an older rooms extension. */
 	readonly permissions?: PermissionsApi;
 }

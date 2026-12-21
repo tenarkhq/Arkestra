@@ -49,7 +49,7 @@ import type { TurnSink } from './room';
 export interface ArkestraRoomsApi {
 	registerAgent(agent: Agent): vscode.Disposable;
 	/** Where a room engine runs the turns (docs/engine.md): an adapter's settings and key for the engine's own agent. */
-	configureEngine?(kind: string, config: Record<string, unknown>): void;
+	configureEngine?(owner: string, agents: readonly Record<string, unknown>[]): void;
 	/** Permission lists per machine and project; adapters ask here before an agent acts. */
 	readonly permissions: PermissionsApi;
 	/** Rooms working on a task (an issue, a PR, a task number), for the project views. */
@@ -1536,7 +1536,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 	}
 	return {
 		registerAgent: agent => new vscode.Disposable(registry.register(agent).dispose),
-		configureEngine: (kind, config) => void engine?.request('config.set', { kind, config }).catch(() => undefined),
+		configureEngine: (owner, agents) => void engine?.request('config.set', { owner, agents }).catch(() => undefined),
 		permissions,
 		tasks,
 		onDidChangeTasks: tasksChanged.event,
