@@ -8,7 +8,7 @@ import { AgentRegistry, type Agent, type SessionEntry } from '../agent';
 import { Room, importedRoomState, seenBy, type Message } from '../room';
 import { SessionFollow } from '../sessionFollow';
 
-const session = { id: 's-1', title: 'Stop loss fix', cwd: '/home/r/tenark', updatedAt: '2026-11-14T10:00:00Z' };
+const session = { id: 's-1', title: 'Stop loss fix', cwd: '/home/r/atlas', updatedAt: '2026-11-14T10:00:00Z' };
 const imported: SessionEntry[] = [
 	{ role: 'user', text: 'fix the stop', id: 'u1' },
 	{ role: 'agent', text: 'Fixed.', id: 'a1' },

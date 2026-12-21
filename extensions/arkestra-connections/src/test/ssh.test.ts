@@ -121,7 +121,7 @@ test('machine list: broken entries skipped, ids unique, ssh config aliases read'
 	assert.equal(newMachineId('Dev szerver', []), 'dev-szerver');
 	assert.equal(newMachineId('Dev szerver', [{ id: 'dev-szerver', name: '', host: 'h' }]), 'dev-szerver-2');
 	assert.equal(newMachineId('Építő gép', []), 'epito-gep');
-	assert.deepEqual(sshConfigHosts('Host *\nHost dev prod\n  HostName 10.0.0.1\nhost 2ark\nHost !x *.lan'), ['dev', 'prod', '2ark']);
+	assert.deepEqual(sshConfigHosts('Host *\nHost dev prod\n  HostName 10.0.0.1\nhost notes\nHost !x *.lan'), ['dev', 'prod', 'notes']);
 });
 
 test('a CLI installed per user (~/.local/bin) is found although a non-interactive SSH shell lacks it on PATH', async () => {

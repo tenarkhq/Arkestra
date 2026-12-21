@@ -28,15 +28,15 @@ No dependencies: Node 18 or newer, three files (`server.mjs`, `remote.mjs`, and 
 ## How Arkestra finds the relay
 
 The server that runs the relay leaves `~/.config/arkestra/relay.json` (mode 600) for the account
-Arkestra connects to over SSH: `{ "url": "https://tenark.dev/arkestra", "token": "<client token>" }`.
+Arkestra connects to over SSH: `{ "url": "https://relay.example.com/arkestra", "token": "<client token>" }`.
 Arkestra reads it on this machine and over every SSH machine it has, stores the token in the
 system's secret storage and connects; nobody copies a token by hand. The Remote Control page's
 relay form is only for a relay somewhere else. Without `WEBHOOK_SECRET` (no GitHub App yet) the
 relay still serves Remote Control; `POST /github/webhook` answers 503.
 
-On tenarkprd the relay runs as tenark-claude's user service `arkestra-relay` (127.0.0.1:8787,
-`~/.local/share/arkestra-relay`, clients in `~/.config/arkestra-relay/clients.json`), and the
-edge reaches it through `arkestra-relay` (csorbar/tenark-edge-site) at `tenark.dev/arkestra/`.
+The relay can run as a user service of the account the agents use (`arkestra-relay` on
+127.0.0.1:8787, files in `~/.local/share/arkestra-relay`, clients in
+`~/.config/arkestra-relay/clients.json`), behind the web server's own address.
 
 ## Deploying on another edge server
 

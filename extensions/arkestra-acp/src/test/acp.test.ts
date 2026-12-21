@@ -17,7 +17,7 @@ import type { AgentEvent, Message } from '../rooms';
 
 const FAKE = path.join(__dirname, 'fakeAgent.js');
 const msg = (n: number, kind: 'user' | 'agent' | 'system', id: string, text: string): Message =>
-	({ id: `m${n}`, at: '2026-11-14T15:00:00Z', author: { kind, id, name: id === 'me' ? 'Roland' : id }, text });
+	({ id: `m${n}`, at: '2026-11-14T15:00:00Z', author: { kind, id, name: id === 'me' ? 'Alex' : id }, text });
 
 async function setup(env: Record<string, string> = {}, askPermission: AcpOptions['askPermission'] = async () => 'yes', extra: Partial<AcpOptions> = {}) {
 	const dir = await mkdtemp(path.join(tmpdir(), 'arkestra-acp-'));
@@ -62,7 +62,7 @@ test('a turn: chunks become whole messages, files, terminal and permission work,
 		assert.equal(await readFile(`${file}.out/new.txt`, 'utf8'), 'written');
 		const lines = await log();
 		assert.match(lines[0], /^new \//);
-		assert.ok(lines[1].includes('You are Fake in an Arkestra room') && lines[1].includes('[Roland]\\nplan it') && lines[1].includes('[claude (agent)]\\nthree steps'), lines[1]);
+		assert.ok(lines[1].includes('You are Fake in an Arkestra room') && lines[1].includes('[Alex]\\nplan it') && lines[1].includes('[claude (agent)]\\nthree steps'), lines[1]);
 	} finally {
 		agent.dispose();
 	}
@@ -81,7 +81,7 @@ test('the next turn sends only what is new, in the same session; another room ge
 		const session = (l: string) => l.split(':')[0];
 		assert.equal(session(prompts[0]), session(prompts[1]));
 		assert.notEqual(session(prompts[0]), session(prompts[2]));
-		assert.ok(prompts[1].endsWith(': "[Roland]\\nsecond"'), prompts[1]);
+		assert.ok(prompts[1].endsWith(': "[Alex]\\nsecond"'), prompts[1]);
 	} finally {
 		agent.dispose();
 	}
@@ -125,7 +125,7 @@ test('after a restart the room session is loaded again, not started over', async
 		const lines = await log();
 		assert.equal(lines.filter(l => l.startsWith('new')).length, 1);
 		assert.equal(lines.filter(l => l.startsWith('load')).length, 1);
-		assert.ok(lines.at(-1)!.endsWith(': "[Roland]\\nagain"'));
+		assert.ok(lines.at(-1)!.endsWith(': "[Alex]\\nagain"'));
 	} finally {
 		agent.dispose();
 	}

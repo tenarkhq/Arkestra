@@ -11,15 +11,15 @@ import { notInstalled } from '../agentErrors';
 import { agentKind, agentLabel, canList, connectionState, defaultFolder, machineOf, machinesModel, readMachineEntries, relativeTime, sessionKey, sessionMatches, type Listing } from '../machinesModel';
 
 const NOW = Date.parse('2026-11-15T12:00:00Z');
-const labels = { thisMachine: 'This machine', local: 'roland@mac' };
+const labels = { thisMachine: 'This machine', local: 'alex@mac' };
 const machines = [
-	{ id: 'tenark', name: 'tenark', host: 'tenark@srv', folder: '~/tenark-dev' },
-	{ id: 'tenark-claude', name: 'tenark-claude', host: 'tenark-claude@srv:2222' },
+	{ id: 'atlas', name: 'atlas', host: 'atlas@srv', folder: '~/demo-dev' },
+	{ id: 'build-claude', name: 'build-claude', host: 'build-claude@srv:2222' },
 ];
 const agents = [
 	{ id: 'claude', name: 'Claude' }, { id: 'codex', name: 'Codex' },
-	{ id: 'claude@tenark', name: 'Claude · tenark' }, { id: 'codex@tenark', name: 'Codex · tenark' },
-	{ id: 'claude@tenark-claude', name: 'Claude · tenark-claude' }, { id: 'codex@tenark-claude', name: 'Codex · tenark-claude' },
+	{ id: 'claude@atlas', name: 'Claude · atlas' }, { id: 'codex@atlas', name: 'Codex · atlas' },
+	{ id: 'claude@build-claude', name: 'Claude · build-claude' }, { id: 'codex@build-claude', name: 'Codex · build-claude' },
 ];
 
 test('the setting is read like the Connections extension does, with the port on the address', () => {
@@ -31,11 +31,11 @@ test('the setting is read like the Connections extension does, with the port on 
 
 test('an agent id names its machine and kind; its name without the machine is its badge', () => {
 	assert.equal(machineOf('claude'), 'local');
-	assert.equal(machineOf('codex@tenark-codex'), 'tenark-codex');
+	assert.equal(machineOf('codex@build-codex'), 'build-codex');
 	assert.equal(agentKind('claude@x'), 'claude');
 	assert.equal(agentKind('codex'), 'codex');
 	assert.equal(agentKind('gemini@x'), 'other');
-	assert.equal(agentLabel('Codex · tenark'), 'Codex');
+	assert.equal(agentLabel('Codex · atlas'), 'Codex');
 	assert.equal(sessionKey('codex@a', 's1'), 'codex@a\ns1');
 });
 
@@ -61,7 +61,7 @@ test('connection states: this machine always connected, a check keeps its last a
 		assert.deepEqual(connectionState(false, { checking: false, result: { reachable: false, error: reason } }), { state: 'unreachable', reason }, reason);
 	}
 	assert.deepEqual(connectionState(false, { checking: false, result: { reachable: false } }), { state: 'unreachable' });
-	for (const reason of ['tenark@srv: Permission denied (publickey).', 'Host key verification failed.', 'spawn ssh ENOENT', 'sh exited with 127']) {
+	for (const reason of ['atlas@srv: Permission denied (publickey).', 'Host key verification failed.', 'spawn ssh ENOENT', 'sh exited with 127']) {
 		assert.deepEqual(connectionState(false, { checking: false, result: { reachable: false, error: reason } }), { state: 'error', reason }, reason);
 	}
 	assert.equal(canList({ state: 'connected' }), true);
@@ -84,24 +84,24 @@ test('this machine first, then the SSH machines; each lists all its agents\' ses
 	const listings = new Map<string, Listing>([
 		['claude', { state: 'ok', sessions: [{ id: 'c1', title: 'Old fix', cwd: '/Users/r/app/', updatedAt: '2026-11-14T12:00:00Z' }] }],
 		['codex', { state: 'ok', sessions: [{ id: 'x1', title: 'Codex work', cwd: '/Users/r/site', updatedAt: '2026-11-15T11:00:00Z' }, { id: 'x2', title: '', updatedAt: '' }] }],
-		['claude@tenark', { state: 'loading' }],
-		['codex@tenark', { state: 'ok', sessions: [] }],
-		['claude@tenark-claude', { state: 'error', message: 'ssh: Permission denied' }],
-		['codex@tenark-claude', { state: 'ok', sessions: [{ id: 'y', title: 'Remote', cwd: '/home/u/p', updatedAt: '2026-11-15T10:00:00Z' }] }],
+		['claude@atlas', { state: 'loading' }],
+		['codex@atlas', { state: 'ok', sessions: [] }],
+		['claude@build-claude', { state: 'error', message: 'ssh: Permission denied' }],
+		['codex@build-claude', { state: 'ok', sessions: [{ id: 'y', title: 'Remote', cwd: '/home/u/p', updatedAt: '2026-11-15T10:00:00Z' }] }],
 	]);
 	const model = machinesModel({
 		machines, agents, listings, continued: new Map([[sessionKey('claude', 'c1'), 'room-7']]),
-		connections: new Map([['tenark', { checking: false, result: { reachable: true, home: '/home/tenark' }, at: NOW - 120_000 }]]),
+		connections: new Map([['atlas', { checking: false, result: { reachable: true, home: '/home/atlas' }, at: NOW - 120_000 }]]),
 		labels, localFolder: '/Users/r/app', now: NOW, language: 'en',
 	});
 	assert.deepEqual(model.machines.map(m => [m.id, m.name, m.host, m.state, m.connection.state]), [
-		['local', 'This machine', 'roland@mac', 'ok', 'connected'],
-		['tenark', 'tenark', 'tenark@srv', 'loading', 'connected'],
-		['tenark-claude', 'tenark-claude', 'tenark-claude@srv:2222', 'partial', 'connecting'],
+		['local', 'This machine', 'alex@mac', 'ok', 'connected'],
+		['atlas', 'atlas', 'atlas@srv', 'loading', 'connected'],
+		['build-claude', 'build-claude', 'build-claude@srv:2222', 'partial', 'connecting'],
 	]);
 	assert.deepEqual(model.machines.map(m => [m.folder, m.checked, m.configured]), [
 		['/Users/r/app', '', false],
-		['/home/tenark/tenark-dev', '2 minutes ago', true],
+		['/home/atlas/demo-dev', '2 minutes ago', true],
 		['~', '', true],
 	]);
 	assert.deepEqual(model.machines.map(m => m.counts.map(k => `${k.agent} ${k.n}`)), [['Claude 1', 'Codex 2'], ['Codex 0'], ['Codex 1']]);
@@ -112,7 +112,7 @@ test('this machine first, then the SSH machines; each lists all its agents\' ses
 		['x2', 'codex', 'Codex', '', '', undefined],
 	]);
 	assert.deepEqual(model.machines[2].errors, [{ agent: 'Claude', message: 'ssh: Permission denied', missing: false }]);
-	assert.deepEqual(model.machines[2].sessions.map(s => s.key), ['codex@tenark-claude\ny']);
+	assert.deepEqual(model.machines[2].sessions.map(s => s.key), ['codex@build-claude\ny']);
 });
 
 test('a machine nobody asked yet is idle, one without agents has none, an agent on an unknown machine adds it', () => {
@@ -124,13 +124,13 @@ test('a machine nobody asked yet is idle, one without agents has none, an agent 
 });
 
 test('the filters: agent kind, machine, and the search over title and folder', () => {
-	const s = { kind: 'codex', title: 'Fix the Login', cwd: '/srv/tenark-x' };
+	const s = { kind: 'codex', title: 'Fix the Login', cwd: '/srv/demo-app' };
 	assert.equal(sessionMatches(s, 'local', { agent: '', machine: '', query: '' }), true);
 	assert.equal(sessionMatches(s, 'local', { agent: 'claude', machine: '', query: '' }), false);
-	assert.equal(sessionMatches(s, 'local', { agent: 'codex', machine: 'tenark', query: '' }), false);
-	assert.equal(sessionMatches(s, 'tenark', { agent: '', machine: 'tenark', query: ' login ' }), true);
-	assert.equal(sessionMatches(s, 'tenark', { agent: '', machine: '', query: 'TENARK-X' }), true);
-	assert.equal(sessionMatches(s, 'tenark', { agent: '', machine: '', query: 'nope' }), false);
+	assert.equal(sessionMatches(s, 'local', { agent: 'codex', machine: 'atlas', query: '' }), false);
+	assert.equal(sessionMatches(s, 'atlas', { agent: '', machine: 'atlas', query: ' login ' }), true);
+	assert.equal(sessionMatches(s, 'atlas', { agent: '', machine: '', query: 'DEMO-APP' }), true);
+	assert.equal(sessionMatches(s, 'atlas', { agent: '', machine: '', query: 'nope' }), false);
 });
 
 test('the page runs only its own nonce, shows its strings escaped and its script compiles', () => {
@@ -171,12 +171,12 @@ test('connections are added and edited in the page\'s own form, and an SSH machi
 test('the edit form starts from the connection as it is set, not from the resolved folder', () => {
 	const model = machinesModel({
 		machines: readMachineEntries(machines), agents: [], listings: new Map(), continued: new Map(),
-		connections: new Map([['tenark', { checking: false, result: { reachable: true, home: '/home/tenark' }, at: NOW }]]), labels, localFolder: '/Users/roland/p', now: NOW, language: 'en',
+		connections: new Map([['atlas', { checking: false, result: { reachable: true, home: '/home/atlas' }, at: NOW }]]), labels, localFolder: '/Users/alex/p', now: NOW, language: 'en',
 	});
 	assert.deepEqual(model.machines.map(m => [m.id, m.host, m.folder, m.setFolder]), [
-		['local', 'roland@mac', '/Users/roland/p', ''],
-		['tenark', 'tenark@srv', '/home/tenark/tenark-dev', '~/tenark-dev'],
-		['tenark-claude', 'tenark-claude@srv:2222', '~', ''],
+		['local', 'alex@mac', '/Users/alex/p', ''],
+		['atlas', 'atlas@srv', '/home/atlas/demo-dev', '~/demo-dev'],
+		['build-claude', 'build-claude@srv:2222', '~', ''],
 	]);
 });
 
@@ -192,7 +192,7 @@ test('an agent that is only not installed on a machine is a quiet fact there, no
 	const script = /<script nonce="N">([\s\S]*?)<\/script>/.exec(machinesHtml('N', strings))![1];
 	assert.ok(script.includes("e.missing ? note(S.notInstalled"), 'a missing agent is a note');
 	assert.ok(script.includes('S.oneSession : S.nSessions'), 'the count chip names sessions');
-	assert.equal(notInstalled('Codex is not installed on tenark-claude. Install it there or choose another machine.'), true);
+	assert.equal(notInstalled('Codex is not installed on build-claude. Install it there or choose another machine.'), true);
 	assert.equal(notInstalled('Codex is not installed on this computer. Install it or connect a machine that has it.'), true);
 	assert.equal(notInstalled('ssh: Permission denied'), false);
 });

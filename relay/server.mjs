@@ -6,7 +6,7 @@
 //
 //   WEBHOOK_SECRET=…  RELAY_CLIENTS_FILE=/etc/arkestra-relay/clients.json  node relay/server.mjs
 //
-// clients.json: { "<client token>": { "name": "Roland", "installations": [123], "repos": ["tenarkhq/Arkestra"] } }
+// clients.json: { "<client token>": { "name": "Alex", "installations": [123], "repos": ["tenarkhq/Arkestra"] } }
 // A client sees an event when its installation or its repository is listed ("*" for all).
 // No dependencies; Node 18+.
 

@@ -101,7 +101,7 @@ test('read from the end of a file: bytes after the offset line, the cut first li
 
 test('history here and over a shell: the same entries, model and fill, and a cursor at the end of the file', async () => {
 	const home = await mkdtemp(path.join(tmpdir(), 'arkestra-home-'));
-	const dir = path.join(home, '.claude', 'projects', '-home-r-tenark');
+	const dir = path.join(home, '.claude', 'projects', '-home-r-atlas');
 	await mkdir(dir, { recursive: true });
 	const content = [user('u1', 'fix it'), said('a1', 'Fixed.'), queued('q1', 'and deploy'), user('u2', 'thanks')].join('\n') + '\n';
 	await writeFile(path.join(dir, `${SESSION}.jsonl`), content);
@@ -143,7 +143,7 @@ test('a message another sender put in the session: from Arkestra the user\'s own
 	const peer = (from: string, name: string, body: string) => JSON.stringify({ type: 'user', isMeta: true, uuid: 'p1', timestamp: '2026-11-15T18:57:03.872Z', origin: { kind: 'peer', from, name, body }, message: { role: 'user', content: `Another Claude session sent a message: <cross-session-message from="${from}">\n${body}\n</cross-session-message>` } });
 	assert.deepEqual(claudePiece(peer('arkestra', 'Arkestra', '%?')), { kind: 'user', text: '%?', id: 'p1', at: '2026-11-15T18:57:03.872Z' });
 	assert.deepEqual(claudePiece(peer('arkestra-app', 'The user, writing in the Arkestra app', 'telepítve')), { kind: 'user', text: 'telepítve', id: 'p1', at: '2026-11-15T18:57:03.872Z' });
-	assert.deepEqual(claudePiece(peer('uds:/run/x.sock', 'Tenark X', 'kész a\nT108')), { kind: 'notice', text: 'Message from Tenark X: kész a T108', id: 'p1', at: '2026-11-15T18:57:03.872Z' });
+	assert.deepEqual(claudePiece(peer('uds:/run/x.sock', 'Demo App', 'kész a\nT108')), { kind: 'notice', text: 'Message from Demo App: kész a T108', id: 'p1', at: '2026-11-15T18:57:03.872Z' });
 	// Other meta lines stay out.
 	assert.equal(claudePiece(JSON.stringify({ type: 'user', isMeta: true, message: { content: 'x' } })), undefined);
 });

@@ -13,11 +13,11 @@ import { LIST_SCRIPT, claudeStep, localListing, localSessionFile, parseHistory, 
 import type { Message } from '../rooms';
 
 const ID = (n: number) => `0000000${n}-aaaa-bbbb-cccc-dddddddddddd`;
-const user = (content: unknown, extra: object = {}) => JSON.stringify({ type: 'user', cwd: '/home/r/tenark', message: { role: 'user', content }, ...extra });
+const user = (content: unknown, extra: object = {}) => JSON.stringify({ type: 'user', cwd: '/home/r/atlas', message: { role: 'user', content }, ...extra });
 
 test('listing: title from a custom title, a summary or the first thing the user wrote; Arkestra\'s own rooms left out', () => {
 	const out = [
-		`\u001eFILE 1700000300 -home-r-tenark/${ID(1)}.jsonl`, JSON.stringify({ type: 'summary', summary: 'Stop loss fix' }), user('fix the stop'),
+		`\u001eFILE 1700000300 -home-r-atlas/${ID(1)}.jsonl`, JSON.stringify({ type: 'summary', summary: 'Stop loss fix' }), user('fix the stop'),
 		`\u001eFILE 1700000500 -home-r-x/${ID(2)}.jsonl`, user('<command-name>/clear</command-name>'), user([{ type: 'text', text: 'deploy 3.2.35\nthen check' }]),
 		`\u001eFILE 1700000400 -home-r-x/${ID(3)}.jsonl`, user(`${ROOM_PREAMBLE}\n\n[You]\nhello`),
 		`\u001eFILE 1700000100 -home-r-x/${ID(4)}.jsonl`, '{"type":"user","cwd":"/srv/y","message":{"role":"user","content":"a very long pasted brief that the head cut \\"here',
@@ -25,9 +25,9 @@ test('listing: title from a custom title, a summary or the first thing the user 
 		`\u001eFILE 1700000200 -home-r-x/${ID(5)}.jsonl`, user([{ type: 'tool_result', content: 'ok' }]), JSON.stringify({ type: 'custom-title', customTitle: 'Named by me' }),
 	].join('\n');
 	assert.deepEqual(parseListing(out).map(s => [s.id.slice(0, 8), s.title, s.cwd ?? '']), [
-		[ID(2).slice(0, 8), 'deploy 3.2.35', '/home/r/tenark'],
-		[ID(1).slice(0, 8), 'Stop loss fix', '/home/r/tenark'],
-		[ID(5).slice(0, 8), 'Named by me', '/home/r/tenark'],
+		[ID(2).slice(0, 8), 'deploy 3.2.35', '/home/r/atlas'],
+		[ID(1).slice(0, 8), 'Stop loss fix', '/home/r/atlas'],
+		[ID(5).slice(0, 8), 'Named by me', '/home/r/atlas'],
 		[ID(4).slice(0, 8), 'a very long pasted brief that the head cut "here', '/srv/y'],
 	]);
 	assert.equal(parseListing(out)[0].updatedAt, new Date(1700000500 * 1000).toISOString());
@@ -72,7 +72,7 @@ test('history: what the user wrote and Claude\'s answers, one answer per request
 
 test('this machine: the listing and the session file without a shell; sub-agent files left out', async () => {
 	const home = await mkdtemp(path.join(tmpdir(), 'arkestra-home-'));
-	const dir = path.join(home, '.claude', 'projects', '-home-r-tenark');
+	const dir = path.join(home, '.claude', 'projects', '-home-r-atlas');
 	await mkdir(dir, { recursive: true });
 	await writeFile(path.join(dir, `${ID(1)}.jsonl`), [user('older'), JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'ok' }] } })].join('\n'));
 	await writeFile(path.join(dir, `${ID(2)}.jsonl`), user('newer'));
@@ -96,12 +96,12 @@ test('an adopted session goes on with --resume in its own folder, and gets only 
 
 	// On an SSH machine: through `cd` into the session's folder.
 	const remote = new ClaudeCodeAgent({ command: 'claude', permissionMode: 'acceptEdits', cwd: () => undefined, apiKey: async () => undefined, spawn: fakeSpawn, identity: { id: 'claude@prd', name: 'Claude · prd', where: 'prd' } });
-	remote.adoptSession('r', { id: ID(7), cwd: '/home/r/tenark' }, old.map(m => m.id));
+	remote.adoptSession('r', { id: ID(7), cwd: '/home/r/atlas' }, old.map(m => m.id));
 	remote.adoptSession('r', { id: ID(8) }, []); // the room has its session: nothing changes
 	await remote.turn({ roomId: 'r', transcript: [...old, next] }, () => { }, new AbortController().signal);
 	const r = calls.at(-1)!;
 	assert.equal(r.command, 'sh');
-	assert.deepEqual(r.args.slice(2, 5), ['sh', '/home/r/tenark', 'claude']);
+	assert.deepEqual(r.args.slice(2, 5), ['sh', '/home/r/atlas', 'claude']);
 	const rest = r.args.slice(5);
 	assert.equal(rest[rest.indexOf('--resume') + 1], ID(7));
 	const prompt = rest[rest.indexOf('-p') + 1];
@@ -112,17 +112,17 @@ test('an adopted session goes on with --resume in its own folder, and gets only 
 test('the listing skips scripts\' and pipelines\' sessions (claude -p, the Agent SDK) and temporary folders, the same over SSH as here', { skip: process.platform === 'win32' }, async () => {
 	const home = await mkdtemp(path.join(tmpdir(), 'arkestra-home-'));
 	const projects = path.join(home, '.claude', 'projects');
-	const chats = path.join(projects, '-home-r-tenark');
+	const chats = path.join(projects, '-home-r-atlas');
 	const scratch = path.join(projects, '-tmp-claude-1001-beat-triage');
 	await mkdir(chats, { recursive: true });
 	await mkdir(scratch, { recursive: true });
-	await writeFile(path.join(chats, `${ID(1)}.jsonl`), user('Tenark X', { entrypoint: 'claude-desktop' }));
+	await writeFile(path.join(chats, `${ID(1)}.jsonl`), user('Demo App', { entrypoint: 'claude-desktop' }));
 	await writeFile(path.join(chats, `${ID(2)}.jsonl`), user('a dispatcher brief', { entrypoint: 'sdk-cli' }));
-	await writeFile(path.join(chats, `${ID(3)}.jsonl`), [JSON.stringify({ type: 'user', message: { content: '<system-reminder>context</system-reminder>' } }), user('ArkadeOS', { entrypoint: 'cli' })].join('\n'));
+	await writeFile(path.join(chats, `${ID(3)}.jsonl`), [JSON.stringify({ type: 'user', message: { content: '<system-reminder>context</system-reminder>' } }), user('ThirdApp', { entrypoint: 'cli' })].join('\n'));
 	await writeFile(path.join(scratch, `${ID(4)}.jsonl`), user('You triage one beat', { entrypoint: 'claude-desktop' }));
 	await utimes(path.join(chats, `${ID(1)}.jsonl`), 1700000000, 1700000000);
 	const here = parseListing(await localListing(home));
-	assert.deepEqual(here.map(s => s.title), ['ArkadeOS', 'Tenark X']);
+	assert.deepEqual(here.map(s => s.title), ['ThirdApp', 'Demo App']);
 	// The folders are named after paths (-home-...): the shell listing must not read them as options.
 	const shell = parseListing(execFileSync('sh', ['-c', LIST_SCRIPT], { env: { ...process.env, HOME: home } }).toString());
 	assert.deepEqual(shell, here);
@@ -142,13 +142,13 @@ test('tool steps as the Claude app names them: a command by its description in t
 
 test('a linked session names the session that started it (its desktop-app id); running sessions their own; the same over SSH as here', { skip: process.platform === 'win32' }, async () => {
 	const home = await mkdtemp(path.join(tmpdir(), 'arkestra-home-'));
-	const chats = path.join(home, '.claude', 'projects', '-home-r-tenark');
+	const chats = path.join(home, '.claude', 'projects', '-home-r-atlas');
 	const running = path.join(home, '.claude', 'sessions');
 	await mkdir(chats, { recursive: true });
 	await mkdir(running, { recursive: true });
 	const PARENT = 'local_82ba8fe2-938d-4cca-ac4e-6ca2e6cfca4b';
 	const CHILD_HOST = 'local_11111111-2222-4333-8444-555555555555';
-	await writeFile(path.join(chats, `${ID(1)}.jsonl`), [user('Tenark X konzol', { entrypoint: 'claude-desktop' }), JSON.stringify({ type: 'custom-title', customTitle: 'Tenark X' })].join('\n'));
+	await writeFile(path.join(chats, `${ID(1)}.jsonl`), [user('Demo App konzol', { entrypoint: 'claude-desktop' }), JSON.stringify({ type: 'custom-title', customTitle: 'Demo App' })].join('\n'));
 	// The child: its first message says another session started it; its instructions name that session.
 	await writeFile(path.join(chats, `${ID(2)}.jsonl`), [
 		JSON.stringify({ type: 'queue-operation', operation: 'enqueue', content: 'Task (from the session that started this one):\nFix the strategies page' }),
@@ -158,7 +158,7 @@ test('a linked session names the session that started it (its desktop-app id); r
 	].join('\n'));
 	// A plain session that only talks about such a line is not a linked one.
 	await writeFile(path.join(chats, `${ID(3)}.jsonl`), [user('look at this: `SendMessage` (`to`: `local_99999999-2222-4333-8444-555555555555`)', { entrypoint: 'claude-desktop' })].join('\n'));
-	await writeFile(path.join(running, '123.json'), JSON.stringify({ pid: 123, sessionId: ID(1), hostSessionId: PARENT, name: 'Tenark X' }));
+	await writeFile(path.join(running, '123.json'), JSON.stringify({ pid: 123, sessionId: ID(1), hostSessionId: PARENT, name: 'Demo App' }));
 	await writeFile(path.join(running, '124.json'), JSON.stringify({ pid: 124, sessionId: ID(2), hostSessionId: CHILD_HOST }));
 	await writeFile(path.join(running, '125.json'), JSON.stringify({ pid: 125, sessionId: ID(9) }));
 	const here = parseListing(await localListing(home));

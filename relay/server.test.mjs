@@ -21,7 +21,7 @@ test('signature: GitHub\'s HMAC is accepted, anything else is not', () => {
 });
 
 test('clients: short tokens refused; a client sees its installations and repositories', () => {
-	const clients = readClients({ short: { repos: ['*'] }, [TOKEN_A]: { name: 'Roland', installations: [42], repos: ['TenarkHQ/Arkestra'] } });
+	const clients = readClients({ short: { repos: ['*'] }, [TOKEN_A]: { name: 'Alex', installations: [42], repos: ['TenarkHQ/Arkestra'] } });
 	assert.equal(clients.size, 1);
 	const c = clients.get(TOKEN_A);
 	assert.equal(allowed(c, { installation: 42 }), true);

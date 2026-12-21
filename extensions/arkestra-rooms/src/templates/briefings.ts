@@ -1,6 +1,6 @@
 /*---------------------------------------------------------------------------------------------
- *  Arkestra. The briefings of the 2ARK room templates, as 2ARK gives them to its agents
- *  (2ark ark/server.mjs). Agent-facing and in Hungarian, like 2ARK's protocol.
+ *  Arkestra. The briefings of the room templates, as the agents get them.
+ *  Agent-facing and in Hungarian, like the room protocol.
  *--------------------------------------------------------------------------------------------*/
 
 import * as path from 'node:path';

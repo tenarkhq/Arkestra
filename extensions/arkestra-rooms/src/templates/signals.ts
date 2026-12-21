@@ -1,6 +1,6 @@
 /*---------------------------------------------------------------------------------------------
- *  Arkestra. 2ARK room signals: the last line of an answer, alone on its line, not quoted.
- *  The signal words are 2ARK's protocol identifiers and stay Hungarian.
+ *  Arkestra. Room signals: the last line of an answer, alone on its line, not quoted.
+ *  The signal words are protocol identifiers and stay Hungarian.
  *--------------------------------------------------------------------------------------------*/
 
 export type Role = 'A' | 'B';

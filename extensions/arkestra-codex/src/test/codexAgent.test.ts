@@ -296,12 +296,12 @@ test('existing threads (AR39): the list as sessions, newest first, rooms\' own t
 test('an adopted thread goes on as that thread in its folder; when it cannot be resumed the turn fails, no new thread', async () => {
 	const { agent, requests } = await setup();
 	const old = [msg('user', 'user', 'refactor'), msg('agent', 'codex', 'Done.')];
-	agent.adoptSession('r', { id: 'th1', cwd: '/srv/tenark' }, old.map(m => m.id));
+	agent.adoptSession('r', { id: 'th1', cwd: '/srv/atlas' }, old.map(m => m.id));
 	const live = msg('user', 'user', 'typed in the terminal');
 	agent.adoptSession('r', { id: 'th1' }, [...old, live].map(m => m.id)); // what came in live counts as seen
 	await agent.turn({ roomId: 'r', transcript: [...old, live, msg('user', 'user', 'now the tests')] }, () => { }, never());
 	const [resume] = await requests('thread/resume');
-	assert.deepEqual([resume.params.threadId, resume.params.cwd], ['th1', '/srv/tenark']);
+	assert.deepEqual([resume.params.threadId, resume.params.cwd], ['th1', '/srv/atlas']);
 	assert.equal((await requests('thread/start')).length, 0);
 	assert.equal((await requests('turn/start'))[0].params.input[0].text, '[You]\nnow the tests');
 
@@ -465,13 +465,13 @@ test('history and follow: the rollout\'s model and context fill, and its patch l
 
 test('Codex that cannot start says so in plain words: not installed here, or on the SSH machine', async () => {
 	assert.equal(startProblem('Codex', { code: 'ENOENT' })?.message, 'Codex is not installed on this computer. Install it or connect a machine that has it.');
-	assert.equal(startProblem('Codex', { code: 'ENOENT' }, 'tenark-codex'), undefined, 'ssh missing here is not Codex missing there');
+	assert.equal(startProblem('Codex', { code: 'ENOENT' }, 'build-codex'), undefined, 'ssh missing here is not Codex missing there');
 	const dir = await mkdtemp(path.join(tmpdir(), 'arkestra-codex-missing-'));
 	const local = new CodexAgent({ command: path.join(dir, 'codex'), sandbox: 'workspace-write', cwd: () => dir, auth: async () => ({ mode: 'subscription' }), apiKeyHome: path.join(dir, 'k') });
 	await assert.rejects(local.turn({ roomId: 'r', transcript: [msg('user', 'user', 'hi')] }, () => { }, never()), (e: Error) => e.message === 'Codex is not installed on this computer. Install it or connect a machine that has it.');
 	const missing = (_c: string, _a: string[], options: SpawnOptions) => nodeSpawn('sh', ['-c', 'echo "bash: codex: command not found" >&2; exit 127'], options);
-	const remote = new CodexAgent({ command: 'codex', sandbox: 'workspace-write', cwd: () => undefined, auth: async () => ({ mode: 'subscription' }), apiKeyHome: '~/.arkestra-codex', spawn: missing, identity: { id: 'codex@tenark-codex', name: 'Codex · tenark-codex', where: 'tenark-codex' } });
-	await assert.rejects(remote.turn({ roomId: 'r', transcript: [msg('user', 'user', 'hi')] }, () => { }, never()), /Codex is not installed on tenark-codex\. Install it there or choose another machine\./);
+	const remote = new CodexAgent({ command: 'codex', sandbox: 'workspace-write', cwd: () => undefined, auth: async () => ({ mode: 'subscription' }), apiKeyHome: '~/.arkestra-codex', spawn: missing, identity: { id: 'codex@build-codex', name: 'Codex · build-codex', where: 'build-codex' } });
+	await assert.rejects(remote.turn({ roomId: 'r', transcript: [msg('user', 'user', 'hi')] }, () => { }, never()), /Codex is not installed on build-codex\. Install it there or choose another machine\./);
 });
 
 test('sub-agent threads: their parent thread, named as Codex names them; listed once when both lists hold them', () => {

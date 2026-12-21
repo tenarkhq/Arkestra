@@ -1,6 +1,6 @@
 /*---------------------------------------------------------------------------------------------
- *  Arkestra. The new-room form of the 2ARK templates as one page: the type, the two agents and
- *  what each type asks for, with 2ARK's defaults; and the request built from what came back.
+ *  Arkestra. The new-room form of the room templates as one page: the type, the two agents and
+ *  what each type asks for, with the usual defaults; and the request built from what came back.
  *  No VS Code here, so it is testable; the texts come in already translated.
  *--------------------------------------------------------------------------------------------*/
 

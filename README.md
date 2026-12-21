@@ -5,7 +5,7 @@ work side by side, in shared rooms, on your projects.
 
 It is built on a cleaned-up and reshaped VS Code (Code OSS) base. The surface
 aims to be as simple as Cursor, and more beautiful. It mixes the functions of the
-ChatGPT and Claude desktop apps with the room engine of 2ARK.
+ChatGPT and Claude desktop apps with a room engine of its own.
 
 **Status: design phase.** The UI is being drawn and the feature list settled.
 No code has been written yet.
@@ -30,7 +30,7 @@ system language and can be switched with one click.
    template rooms. The invite list shows every agent that is ready now
    (installed, signed in or keyed, quota left, its machine reachable), and
    each one that is not, with the reason and the fix (install, sign in, retry).
-2. **2ARK room templates.** The room types defined in 2ARK (coding, audit,
+2. **Room templates.** The room types (coding, audit,
    brief check) start from the IDE. The template brings the roles, the order
    and the output; you only choose the target (file, branch, PR, brief).
 3. **Local and remote CLIs.** Every agent runs through a CLI, on the local
@@ -59,7 +59,7 @@ system language and can be switched with one click.
 8. **Inline edit (Cmd+K).** Select code, describe the change, review it as a
    diff in place.
 9. **@-references.** Pull files, folders, the git diff, docs, the web, the
-   terminal, another thread or a 2ARK brief into a message.
+   terminal, another thread or a brief into a message.
 10. **Shared rules and memory.** One rules file and one memory that every agent
     receives, whatever its provider (handed to each CLI in its own format).
 11. **Plan mode.** The agent writes a plan first; coding starts after approval.

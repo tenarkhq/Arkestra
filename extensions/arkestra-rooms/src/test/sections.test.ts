@@ -14,7 +14,7 @@ test('stored sections are cleaned: bad entries go, a thread stays in its first s
 	assert.deepEqual(parseSections(undefined), []);
 	assert.deepEqual(parseSections({}), []);
 	const parsed = parseSections([
-		{ id: 'a', name: ' Tenark X ', threadIds: ['t1', 't2', 't1', 7] },
+		{ id: 'a', name: ' Demo App ', threadIds: ['t1', 't2', 't1', 7] },
 		{ id: 'a', name: 'dup id', threadIds: [] },
 		{ id: 'b', name: '   ', threadIds: [] },
 		null,
@@ -22,7 +22,7 @@ test('stored sections are cleaned: bad entries go, a thread stays in its first s
 		{ id: 'd', name: 'No list' },
 	]);
 	assert.deepEqual(parsed, [
-		{ id: 'a', name: 'Tenark X', threadIds: ['t1', 't2'] },
+		{ id: 'a', name: 'Demo App', threadIds: ['t1', 't2'] },
 		{ id: 'c', name: 'WoW', threadIds: ['t3'] },
 		{ id: 'd', name: 'No list', threadIds: [] },
 	]);
@@ -30,14 +30,14 @@ test('stored sections are cleaned: bad entries go, a thread stays in its first s
 
 test('sections are added at the end, renamed and deleted; deleting frees its threads', () => {
 	let list: Section[] = [];
-	list = addSection(list, 's1', ' Tenark X ');
-	list = addSection(list, 's2', 'ArkadeOS');
+	list = addSection(list, 's1', ' Demo App ');
+	list = addSection(list, 's2', 'ThirdApp');
 	list = addSection(list, 's3', '  ');
 	list = addSection(list, 's1', 'taken id');
-	assert.deepEqual(list.map(s => s.name), ['Tenark X', 'ArkadeOS']);
+	assert.deepEqual(list.map(s => s.name), ['Demo App', 'ThirdApp']);
 	list = renameSection(list, 's2', ' WoW ');
 	list = renameSection(list, 's1', '   ');
-	assert.deepEqual(list.map(s => s.name), ['Tenark X', 'WoW']);
+	assert.deepEqual(list.map(s => s.name), ['Demo App', 'WoW']);
 	list = moveThread(list, 't1', 's2');
 	list = deleteSection(list, 's2');
 	assert.deepEqual(ids(list), ['s1']);
@@ -76,9 +76,9 @@ test('deleted threads leave their sections; nothing deleted keeps the same list'
 });
 
 test('the categories given before become sections on the first run', () => {
-	const threads = [thread('t1', '1', { category: 'WoW' }), thread('t2', '2', { category: 'Tenark X' }), thread('t3', '3', { category: 'WoW' }), thread('t4', '4')];
+	const threads = [thread('t1', '1', { category: 'WoW' }), thread('t2', '2', { category: 'Demo App' }), thread('t3', '3', { category: 'WoW' }), thread('t4', '4')];
 	assert.deepEqual(sectionsFromCategories(threads, i => `s${i}`), [
-		{ id: 's0', name: 'Tenark X', threadIds: ['t2'] },
+		{ id: 's0', name: 'Demo App', threadIds: ['t2'] },
 		{ id: 's1', name: 'WoW', threadIds: ['t1', 't3'] },
 	]);
 });

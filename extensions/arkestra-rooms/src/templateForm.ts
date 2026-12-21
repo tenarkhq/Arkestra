@@ -1,7 +1,7 @@
 /*---------------------------------------------------------------------------------------------
- *  Arkestra. The new-room form of the 2ARK templates as a page of its own (the left bar's
+ *  Arkestra. The new-room form of the room templates as a page of its own (the left bar's
  *  template button, /template, a board's "coding room"): type, the two agents, and what each
- *  type asks for, with 2ARK's defaults. Start builds the room; a problem shows on the form.
+ *  type asks for, with the usual defaults. Start builds the room; a problem shows on the form.
  *--------------------------------------------------------------------------------------------*/
 
 import * as vscode from 'vscode';
@@ -19,7 +19,7 @@ const VIEW_TYPE = 'arkestra.templateRoom';
 
 function strings(): TemplateFormStrings {
 	return {
-		formTitle: vscode.l10n.t('New room from a 2ARK template'),
+		formTitle: vscode.l10n.t('New room from a template'),
 		intro: vscode.l10n.t('Two agents work on one task together; the room hands the work between them until it is done.'),
 		start: vscode.l10n.t('Start the room'),
 		cancel: vscode.l10n.t('Cancel'),

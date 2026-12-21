@@ -1,5 +1,5 @@
 /*---------------------------------------------------------------------------------------------
- *  Arkestra. The 2ARK template form as one page: the fields of each type, the agents chosen from
+ *  Arkestra. The template form as one page: the fields of each type, the agents chosen from
  *  the thread used last, a task's brief, and the room built from what came back.
  *--------------------------------------------------------------------------------------------*/
 

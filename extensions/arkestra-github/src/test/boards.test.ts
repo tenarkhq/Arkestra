@@ -12,15 +12,15 @@ import { sampleSnapshot } from './boardsSample';
 test('board keys: owner/number or a project URL, lower case; anything else is none', () => {
 	assert.equal(boardKey('TenarkHQ/3'), 'tenarkhq/3');
 	assert.equal(boardKey(' https://github.com/orgs/TenarkHQ/projects/12 '), 'tenarkhq/12');
-	assert.equal(boardKey('https://github.com/users/csorbar/projects/7/views/1'), 'csorbar/7');
+	assert.equal(boardKey('https://github.com/users/octocat/projects/7/views/1'), 'octocat/7');
 	assert.equal(boardKey('tenarkhq/arkestra'), undefined, 'a repository is no project');
 	assert.equal(boardKey(''), undefined);
 	assert.equal(cacheKey('TenarkHQ/3'), 'arkestra.github.project:tenarkhq/3');
 });
 
 test('boards added before the page: the pinned ones, then every project read here once', () => {
-	const keys = ['arkestra.github.pinnedProjects', 'arkestra.github.project:tenarkhq/3', 'arkestra.github.project:csorbar/7', 'arkestra.github.project:junk', 'arkestra.artifacts.pinned'];
-	assert.deepEqual(seedBoards(['Csorbar/7', 'x/1'], keys), ['csorbar/7', 'x/1', 'tenarkhq/3']);
+	const keys = ['arkestra.github.pinnedProjects', 'arkestra.github.project:tenarkhq/3', 'arkestra.github.project:octocat/7', 'arkestra.github.project:junk', 'arkestra.artifacts.pinned'];
+	assert.deepEqual(seedBoards(['Octocat/7', 'x/1'], keys), ['octocat/7', 'x/1', 'tenarkhq/3']);
 	assert.deepEqual(seedBoards([], []), []);
 });
 

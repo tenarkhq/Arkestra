@@ -121,20 +121,20 @@ test('by author: one group per agent, the newest first, its name with the machin
 	const all = [
 		mk('a', 'claude', 'Claude', '2026-11-14T10:00:00Z'),
 		mk('b', 'codex', 'Codex', '2026-11-14T12:00:00Z'),
-		mk('c', 'claude@tenark-claude', 'Claude', '2026-11-14T11:00:00Z'),
+		mk('c', 'claude@build-claude', 'Claude', '2026-11-14T11:00:00Z'),
 		mk('d', 'claude', 'Claude', '2026-11-14T13:00:00Z'),
 		mk('e', '', '', '2026-11-14T09:00:00Z'),
 		mk('f', 'codex@prd', 'Codex · prd', '2026-11-14T08:00:00Z'),
 	];
 	const labels = authorLabels(all, { unknown: 'Unknown', local: 'this machine' });
 	assert.deepEqual(Object.fromEntries(labels), {
-		claude: 'Claude · this machine', 'claude@tenark-claude': 'Claude · tenark-claude', codex: 'Codex', unknown: 'Unknown', 'codex@prd': 'Codex · prd',
+		claude: 'Claude · this machine', 'claude@build-claude': 'Claude · build-claude', codex: 'Codex', unknown: 'Unknown', 'codex@prd': 'Codex · prd',
 	});
 	const groups = groupByAuthor(filterArtifacts(all, {}, new Set()), labels, 'Unknown');
 	assert.deepEqual(groups.map(g => [g.label, g.items.map(a => a.key)]), [
 		['Claude · this machine', ['d', 'a']],
 		['Codex', ['b']],
-		['Claude · tenark-claude', ['c']],
+		['Claude · build-claude', ['c']],
 		['Unknown', ['e']],
 		['Codex · prd', ['f']],
 	]);
