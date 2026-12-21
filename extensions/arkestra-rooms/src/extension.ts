@@ -1531,9 +1531,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 		const agentOf = (agentId: string) => registry.get(agentId) ?? { id: agentId, name: agentId, detail: '', readiness: async () => ({ ready: true }), turn: async () => { } };
 		// A turn another page started (or one that goes on after its page closed): this page shows it too.
 		context.subscriptions.push(new vscode.Disposable(engine.onTurn((roomId, agentId, event) => {
+			// Also for a thread not open here yet: the left bar and the details show who is working.
 			const room = loaded.get(roomId);
-			if (room instanceof RemoteRoom && !room.streaming) {
-				roundSink(room)(agentOf(agentId), event);
+			if (!(room instanceof RemoteRoom && room.streaming)) {
+				roundSink(room ?? { id: roomId } as Room)(agentOf(agentId), event);
 			}
 		}).dispose));
 		engine.hooks.set('hook.shared', async p => await loaded.get(p.roomId)?.shared?.());
