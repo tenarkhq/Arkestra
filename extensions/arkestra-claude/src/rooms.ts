@@ -167,6 +167,7 @@ export interface AgentChoices {
 
 export interface ArkestraRoomsApi {
 	registerAgent(agent: Agent): { dispose(): void };
+	configureEngine?(kind: string, config: Record<string, unknown>): void;
 	/** Absent in an older rooms extension. */
 	readonly permissions?: PermissionsApi;
 }

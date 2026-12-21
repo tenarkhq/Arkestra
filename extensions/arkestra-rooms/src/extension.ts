@@ -11,6 +11,7 @@ import { AgentRegistry, type Agent, type CloudSession, type CloudSessions, type 
 import { AgentNotReadyError, Room, RoomOpener, followSessionName, importedRoomState, newRoomState, type Message, type RoomState } from './room';
 import { agentKind, cleanSessionMessages, continueOn, elsewhere, healAdopted, homeOf, isForeign, placeLocalSessions, type ListedSession } from './sessionHome';
 import { RoomStore } from './store';
+import { EngineClient, EngineStore, RemoteRoom } from './remoteRoom';
 import { SessionFollow } from './sessionFollow';
 import { laneAgent, laneEntries, type LaneEntry } from './lanes';
 import { copyFile, mkdir, readFile, stat } from 'node:fs/promises';
@@ -47,6 +48,8 @@ import type { TurnSink } from './room';
 /** What adapter extensions (Claude Code, Codex, OpenAI, ACP) receive. */
 export interface ArkestraRoomsApi {
 	registerAgent(agent: Agent): vscode.Disposable;
+	/** Where a room engine runs the turns (docs/engine.md): an adapter's settings and key for the engine's own agent. */
+	configureEngine?(kind: string, config: Record<string, unknown>): void;
 	/** Permission lists per machine and project; adapters ask here before an agent acts. */
 	readonly permissions: PermissionsApi;
 	/** Rooms working on a task (an issue, a PR, a task number), for the project views. */
@@ -75,9 +78,17 @@ const PLAN_ON = 'Plan mód: mostantól csak tervezünk. Olvashatjátok a kódot,
 const PLAN_OFF = 'Plan mód vége: a felhasználó jóváhagyta a tervet. Most már módosíthattok.';
 const PLAN_EXECUTE = 'Hajtsátok végre a jóváhagyott tervet, lépésenként, és a végén mondjátok el, mi készült el és hogyan ellenőriztétek.';
 
-export function activate(context: vscode.ExtensionContext): ArkestraRoomsApi {
+export async function activate(context: vscode.ExtensionContext): Promise<ArkestraRoomsApi> {
 	const registry = new AgentRegistry();
-	const store = new RoomStore(path.join(context.globalStorageUri.fsPath, 'rooms'));
+	// The browser edition's server runs one room engine for every page (docs/engine.md); without it, as on
+	// the desktop, the rooms live in this extension host.
+	const engineSocket = process.env.ARKESTRA_ENGINE_SOCKET;
+	const engine = engineSocket ? await EngineClient.connect(engineSocket) : undefined;
+	if (engineSocket && !engine) {
+		void vscode.window.showErrorMessage(vscode.l10n.t('The room engine is not running; the rooms are not available.'));
+	}
+	const store: Pick<RoomStore, 'save' | 'load' | 'remove' | 'list'> = engine ? new EngineStore(engine) : new RoomStore(path.join(context.globalStorageUri.fsPath, 'rooms'));
+	const makeRoom = (state: RoomState): Room => engine ? new RemoteRoom(state, registry, engine) : new Room(state, registry);
 	// One Room object per room: a running round and a mid-run invite must share it.
 	const loaded = new Map<string, Room>();
 	/** The Changes and Checkpoints views; set once the views exist. */
@@ -336,7 +347,9 @@ export function activate(context: vscode.ExtensionContext): ArkestraRoomsApi {
 			}
 		};
 		room.onDidChange(() => {
-			void store.save(room.state);
+			if (!engine) {
+				void store.save(room.state);
+			}
 			threadChanged.fire(room.id);
 			refreshThreadsLater();
 			if (room === current) {
@@ -354,7 +367,7 @@ export function activate(context: vscode.ExtensionContext): ArkestraRoomsApi {
 	};
 
 	// One Room per thread: opens that overlap (the thread panel, the left bar, the details) share one load.
-	const opener = new RoomOpener(loaded, id => store.load(id), state => track(new Room(state, registry)));
+	const opener = new RoomOpener(loaded, id => store.load(id), state => track(makeRoom(state)));
 	const open = (id: string | undefined): Promise<Room | undefined> => opener.open(id);
 
 	const use = async (room: Room): Promise<Room> => {
@@ -370,7 +383,7 @@ export function activate(context: vscode.ExtensionContext): ArkestraRoomsApi {
 	let refreshThreadsLater: () => void = () => { };
 	const createRoom = async (title: string, project?: string): Promise<Room> => {
 		const workspace = project ?? vscode.workspace.workspaceFolders?.[0]?.uri.toString();
-		const room = track(new Room(newRoomState(title, workspace), registry));
+		const room = track(makeRoom(newRoomState(title, workspace)));
 		await store.save(room.state);
 		return use(room);
 	};
@@ -1178,7 +1191,7 @@ export function activate(context: vscode.ExtensionContext): ArkestraRoomsApi {
 			const history = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: vscode.l10n.t('Reading the {0} session…', agent.name) }, () => agent.sessionHistory!(session.id));
 			// A local session's folder is its project; an SSH machine's folder is not one here.
 			const project = !agent.id.includes('@') && session.cwd ? vscode.Uri.file(session.cwd).toString() : undefined;
-			const room = track(new Room(importedRoomState({ id: agent.id, name: agent.name, ...(agent.historyVersion !== undefined ? { historyVersion: agent.historyVersion } : {}) }, session, history, project), registry));
+			const room = track(makeRoom(importedRoomState({ id: agent.id, name: agent.name, ...(agent.historyVersion !== undefined ? { historyVersion: agent.historyVersion } : {}) }, session, history, project)));
 			await store.save(room.state);
 			refreshThreads();
 			return room.id;
@@ -1505,8 +1518,25 @@ export function activate(context: vscode.ExtensionContext): ArkestraRoomsApi {
 
 	const permissions = new Permissions(machine => machine === 'local' ? vscode.l10n.t('this machine') : machine);
 	context.subscriptions.push(permissions);
+	if (engine) {
+		// The engine's room changes come back into this page's copies; what only the page can do, the engine asks here.
+		context.subscriptions.push(new vscode.Disposable(engine.onRoom(state => {
+			const room = loaded.get(state.id);
+			if (room instanceof RemoteRoom) {
+				room.mirror(state);
+			} else {
+				refreshThreadsLater();
+			}
+		}).dispose));
+		const agentOf = (agentId: string) => registry.get(agentId) ?? { id: agentId, name: agentId, detail: '', readiness: async () => ({ ready: true }), turn: async () => { } };
+		engine.hooks.set('hook.shared', async p => await loaded.get(p.roomId)?.shared?.());
+		engine.hooks.set('hook.forAgent', async p => await loaded.get(p.roomId)?.forAgent?.(agentOf(p.agentId), p.messages) ?? p.messages);
+		engine.hooks.set('hook.afterTurn', async p => { await loaded.get(p.roomId)?.afterTurn?.(agentOf(p.agentId), p.reply); });
+		engine.hooks.set('hook.permission', async p => await permissions.ask(p.agent, p.machine, p.request, new AbortController().signal));
+	}
 	return {
 		registerAgent: agent => new vscode.Disposable(registry.register(agent).dispose),
+		configureEngine: (kind, config) => void engine?.request('config.set', { kind, config }).catch(() => undefined),
 		permissions,
 		tasks,
 		onDidChangeTasks: tasksChanged.event,

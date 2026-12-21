@@ -124,6 +124,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 		context.subscriptions.push(connections.onDidChangeMachines(syncRemote), { dispose: () => remote.forEach(d => d.dispose()) });
 	}
 
+	// The browser edition's room engine runs the turns itself: it gets the settings and key the editor holds.
+	const pushEngine = async () => {
+		const auth = await base.auth();
+		api.configureEngine?.('codex', {
+			command: base.command, model: base.model, sandbox: base.sandbox, auth: auth.mode, apiKey: auth.mode === 'apiKey' ? auth.key : undefined,
+			cwd: base.cwd(), apiKeyHome: base.apiKeyHome, rules: api.permissions?.rules('local'),
+		});
+	};
+	void pushEngine();
+	context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(e => { if (e.affectsConfiguration('arkestra.codex')) { void pushEngine(); } }), context.secrets.onDidChange(() => void pushEngine()));
 	context.subscriptions.push(
 		api.registerAgent(withActions(agent, actions('local'))),
 		{ dispose: () => agent.dispose() },
