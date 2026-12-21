@@ -1,0 +1,20 @@
+# The Arkestra login gate (server/gate.mjs) in front of the editor server; a TLS proxy on this machine forwards
+# the public address to its loopback port. Settings: /etc/arkestra/arkestra.env (ARKESTRA_ORIGIN, ARKESTRA_PORT).
+[Unit]
+Description=Arkestra login gate
+After=arkestra-editor.service
+Requires=arkestra-editor.service
+
+[Service]
+User=arkestra
+Group=arkestra
+UMask=0077
+WorkingDirectory=/opt/arkestra/gate
+EnvironmentFile=/etc/arkestra/arkestra.env
+Environment=ARKESTRA_EDITOR_SOCKET=/run/arkestra/editor.sock
+ExecStart=/usr/bin/node /opt/arkestra/gate/gate.mjs
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

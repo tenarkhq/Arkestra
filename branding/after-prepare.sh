@@ -40,11 +40,21 @@ for f in build/gulpfile.vscode.ts build/gulpfile.vscode.web.ts build/gulpfile.re
   [[ -f "$f" ]] && sed -i 's#https://github.com/VSCodium/sourcemaps/#https://github.com/tenarkhq/arkestra-sourcemaps/#g' "$f"
 done
 
-# In the browser, webviews load VS Code's own webview frame. VS Code's source points it at a
-# fixed older commit, whose service worker this version refuses (every panel stays empty);
-# the frame published with the exact commit being built is the matching one.
-jq --arg commit "$( git rev-parse HEAD )" '.webviewContentExternalBaseUrlTemplate =
-    "https://{{uuid}}.vscode-cdn.net/stable/\($commit)/out/vs/workbench/contrib/webview/browser/pre/"' product.json > product.json.tmp && mv product.json.tmp product.json
+# In the browser, the webview frame comes from the Arkestra server itself (its static files),
+# not from Microsoft's vscode-cdn.net. The frame then shares the editor's address, so its check
+# accepts the parent's own host name, and its Content-Security-Policy gets the new script hash.
+# What agents write still runs nowhere: pages show in a sandbox without scripts (artifactsUi.ts).
+perl -0pi -e "s#(const endpoint = this\.options\.webviewEndpoint)\n(\s*)\|\| this\.productService\.webviewContentExternalBaseUrlTemplate\n\s*\|\| 'https://\{\{uuid\}\}\.vscode-cdn\.net/[^']*';#\1\n\2|| FileAccess.asBrowserUri('vs/workbench/contrib/webview/browser/pre/').toString(true); /* Arkestra: same server */#" src/vs/workbench/services/environment/browser/environmentService.ts
+grep -q "Arkestra: same server" src/vs/workbench/services/environment/browser/environmentService.ts
+grep -q "^import { FileAccess" src/vs/workbench/services/environment/browser/environmentService.ts || \
+  sed -i "0,/^import /s##import { FileAccess } from '../../../../base/common/network.js';\nimport #" src/vs/workbench/services/environment/browser/environmentService.ts
+grep -q "^import { FileAccess" src/vs/workbench/services/environment/browser/environmentService.ts
+PRE=src/vs/workbench/contrib/webview/browser/pre/index.html
+perl -0pi -e "s#(\n([ \t]*)if \(hostname === parentOriginHash \|\| hostname\.startsWith\(parentOriginHash \+ '\.'\)\) \{)#\n\2// Arkestra: the frame is served by the editor's own server.\n\2if (hostname === new URL(parentOrigin).hostname) {\n\2\treturn start(parentOrigin);\n\2}\n\1#" "${PRE}"
+grep -q "Arkestra: the frame is served" "${PRE}"
+NEW="$( node -e "const s=require('fs').readFileSync(process.argv[1],'utf8');const m=[...s.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)];if(m.length!==1)process.exit(1);process.stdout.write(require('crypto').createHash('sha256').update(m[0][1]).digest('base64'))" "${PRE}" )"
+perl -pi -e "s#script-src 'sha256-[A-Za-z0-9+/=]+'#script-src 'sha256-${NEW}'#" "${PRE}"
+grep -q "sha256-${NEW}" "${PRE}"
 
 # Arkestra's own built-in extensions: copied in, compiled and installed with
 # the others.

@@ -1,0 +1,1523 @@
+/* 2ARK layout on the H tokens. Colours, type and radii come from tenark-tokens.css only. */
+
+:root {
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--tk-bg);
+  color: var(--tk-ink);
+  font-family: var(--tk-font-sans);
+  font-size: var(--tk-fs-body);
+  line-height: var(--tk-lh, 1.5);
+  -webkit-font-smoothing: antialiased;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* who wrote a block: Claude amber, Codex green, Roland the accent blue; drawn from the H palette */
+:root {
+  --ark-claude: var(--tk-gauge-amber-a);
+  --ark-claude-soft: color-mix(in srgb, var(--tk-gauge-amber-a) 9%, transparent);
+  --ark-claude-line: color-mix(in srgb, var(--tk-gauge-amber-a) 42%, transparent);
+  --ark-codex: var(--tk-pos);
+  --ark-codex-soft: color-mix(in srgb, var(--tk-pos) 8%, transparent);
+  --ark-codex-line: color-mix(in srgb, var(--tk-pos) 40%, transparent);
+}
+
+:focus-visible {
+  outline: 2px solid var(--tk-accent);
+  outline-offset: 2px;
+}
+
+.glass {
+  background: linear-gradient(180deg, var(--tk-glass-top), var(--tk-glass-bot));
+  border: 1px solid var(--tk-line-2);
+  border-radius: var(--tk-r-md);
+  box-shadow: var(--tk-shadow);
+  -webkit-backdrop-filter: blur(var(--tk-blur));
+  backdrop-filter: blur(var(--tk-blur));
+}
+
+/* ---- buttons: one height scale, never the browser's grey ---- */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--tk-space-2);
+  height: 40px;
+  padding: 0 var(--tk-space-4);
+  border-radius: var(--tk-r-sm);
+  border: 1px solid var(--tk-line);
+  background: var(--tk-seg-bg);
+  color: var(--tk-ink-2);
+  font: inherit;
+  font-weight: 500;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background var(--tk-dur-fast) var(--tk-ease), opacity var(--tk-dur-fast) var(--tk-ease);
+}
+
+.btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.btn-ghost:hover:not(:disabled) {
+  background: var(--tk-seg-on);
+  color: var(--tk-ink);
+}
+
+.btn-accent {
+  background: var(--tk-accent);
+  border-color: var(--tk-accent);
+  color: var(--tk-on-accent);
+}
+
+.btn-accent:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.btn-sm {
+  height: 34px;
+  padding: 0 var(--tk-space-3);
+  font-size: var(--tk-fs-sub);
+}
+
+.btn-tall {
+  height: 46px;
+}
+
+.icon-btn {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--tk-line);
+  border-radius: var(--tk-r-sm);
+  background: var(--tk-seg-bg);
+  color: var(--tk-ink-2);
+  cursor: pointer;
+}
+
+.icon-btn:hover {
+  background: var(--tk-seg-on);
+  color: var(--tk-ink);
+}
+
+/* ---- shell ---- */
+
+.app {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  gap: var(--tk-space-4);
+  /* the page's own size setting zooms the page; the viewport is divided back so the app still fills the screen */
+  height: calc(100vh / var(--ark-zoom, 1));
+  height: calc(100dvh / var(--ark-zoom, 1));
+  padding: var(--tk-gutter);
+}
+
+.rail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tk-space-3);
+  padding: var(--tk-space-4);
+  min-height: 0;
+}
+
+.rail-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px var(--tk-space-1) var(--tk-space-1);
+}
+
+.brand-mark {
+  display: grid;
+  place-items: center;
+  color: var(--tk-accent);
+}
+
+.wordmark {
+  font-size: 18px;
+  font-weight: 400;
+  color: var(--tk-ink);
+}
+
+.wordmark strong {
+  font-weight: 600;
+}
+
+.rail-label {
+  padding: var(--tk-space-1) var(--tk-space-1) 0;
+}
+
+.session-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--tk-space-1);
+}
+
+.session-list li {
+  position: relative;
+}
+
+.session-item {
+  width: 100%;
+  min-width: 0;
+  padding: var(--tk-space-2) 36px var(--tk-space-2) var(--tk-space-3);
+  border: 1px solid transparent;
+  border-radius: var(--tk-r-sm);
+  background: transparent;
+  color: var(--tk-ink-2);
+  font: inherit;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--tk-dur-fast) var(--tk-ease), border-color var(--tk-dur-fast) var(--tk-ease);
+}
+
+.session-item:hover {
+  background: var(--tk-chip);
+}
+
+.session-item[aria-current="true"] {
+  background: var(--tk-accent-soft);
+  border-color: var(--tk-accent-line);
+  color: var(--tk-ink);
+}
+
+/* Every room has a status dot: a faint ring while nobody works in it, and the working agent's colour
+   (Claude amber, Codex green, split when both) with a slow halo while one does. The halo breathes
+   over 2.4 s and the dot itself stays lit, so nothing blinks. */
+.session-item::before {
+  --room-dot: var(--tk-accent);
+  content: "";
+  display: inline-block;
+  box-sizing: border-box;
+  width: 8px;
+  height: 8px;
+  margin-right: var(--tk-space-2);
+  border: 1px solid var(--tk-ink-4);
+  border-radius: 50%;
+  vertical-align: middle;
+}
+
+.session-item[data-who="claude"]::before {
+  --room-dot: var(--ark-claude);
+}
+
+.session-item[data-who="codex"]::before {
+  --room-dot: var(--ark-codex);
+}
+
+.session-item[data-state="busy"]::before {
+  border: 0;
+  background: var(--room-dot);
+  animation: room-breath 2.4s ease-in-out infinite;
+}
+
+.session-item[data-state="busy"][data-who="claude codex"]::before {
+  background: linear-gradient(90deg, var(--ark-claude) 50%, var(--ark-codex) 50%);
+}
+
+.rail-foot {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--tk-space-2);
+}
+
+.who {
+  padding: 0 var(--tk-space-1);
+}
+
+.rail-toggle,
+.rail-backdrop {
+  display: none;
+}
+
+.main {
+  /* one reading column for the transcript and the composer, as chat apps keep it (ChatGPT, Claude: 48rem) */
+  --ark-col: 48rem;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  gap: var(--tk-space-3);
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: var(--tk-space-3);
+  min-height: 40px;
+}
+
+.thread-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--tk-fs-h1);
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.room-state {
+  display: flex;
+  align-items: center;
+  gap: var(--tk-space-2);
+}
+
+.room-state:not(:has(> :not([hidden]))) {
+  display: none;
+}
+
+/* status chips: sans figures in a fixed column, the same shape for agents and the round counter */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--tk-line-2);
+  border-radius: 20px;
+  background: var(--tk-chip);
+  color: var(--tk-ink-2);
+  font-size: var(--tk-fs-sub);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+
+
+.agent-quota {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--tk-ink-3);
+}
+
+.q {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.q + .q::before {
+  content: "·";
+  margin-right: 2px;
+  color: var(--tk-ink-4);
+}
+
+.q-short {
+  display: none;
+}
+
+.q-num {
+  color: var(--tk-ink-2);
+}
+
+.q-num[data-level="warn"] {
+  color: var(--tk-warn);
+}
+
+.q-num[data-level="neg"] {
+  color: var(--tk-neg-text);
+}
+
+
+.dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--tk-ink-4);
+}
+
+.dot[data-state="ok"] {
+  background: var(--tk-dot-ok);
+}
+
+.dot[data-state="warn"] {
+  background: var(--tk-dot-warn);
+}
+
+/* ---- timeline ---- */
+
+/* the conversation and, beside it, the room's files */
+.stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: var(--tk-space-3);
+}
+
+.conv {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--tk-space-3);
+}
+
+.files {
+  flex: 0 0 260px;
+  align-self: flex-start;
+  max-height: 100%;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--tk-space-2);
+  padding: var(--tk-space-3);
+}
+
+.files-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--tk-space-2);
+}
+
+.files-title {
+  margin: 0;
+  font-size: var(--tk-fs-sub);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--tk-ink-3);
+}
+
+.files-close {
+  width: 28px;
+  height: 28px;
+}
+
+.files-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.file {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--tk-space-2);
+  border-radius: var(--tk-r-sm);
+}
+
+.file:hover {
+  background: var(--tk-seg-on);
+}
+
+.file-link {
+  display: flex;
+  align-items: center;
+  gap: var(--tk-space-2);
+  min-width: 0;
+  color: var(--tk-ink);
+  font-family: var(--tk-font-mono);
+  font-size: var(--tk-fs-mono-s, 12.5px);
+  text-decoration: none;
+}
+
+.file-link:hover {
+  color: var(--tk-accent-ink);
+}
+
+.file-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-meta {
+  color: var(--tk-ink-3);
+  font-size: var(--tk-fs-label, 11px);
+  font-variant-numeric: tabular-nums;
+}
+
+.file-final {
+  flex: 0 0 auto;
+  padding: 0 6px;
+  border: 1px solid var(--tk-accent-line);
+  border-radius: 10px;
+  color: var(--tk-accent-ink);
+  font-family: var(--tk-font-sans);
+  font-size: var(--tk-fs-label, 11px);
+}
+
+.files-count:empty {
+  display: none;
+}
+
+.files-count {
+  color: var(--tk-ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* below a wide screen the files open over the conversation from the right edge */
+@media (max-width: 1179px) {
+  .files {
+    position: fixed;
+    z-index: 40;
+    top: var(--tk-gutter);
+    right: var(--tk-gutter);
+    width: min(300px, calc(100vw / var(--ark-zoom, 1) - 32px));
+    max-height: calc(100dvh / var(--ark-zoom, 1) - 2 * var(--tk-gutter));
+    background: var(--tk-glass-solid);
+    box-shadow: var(--tk-shadow-pop);
+  }
+}
+
+.timeline-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* the column is centred; the side padding grows with the width, so the scrollbar stays at the edge */
+.timeline {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--tk-space-3);
+  padding: var(--tk-space-2) max(var(--tk-space-2), calc((100% - var(--ark-col)) / 2)) var(--tk-space-4);
+  scroll-behavior: smooth;
+}
+
+/* jump to the newest message: bottom right of the conversation, only while the reader is away from the end */
+.to-bottom {
+  position: absolute;
+  right: var(--tk-space-4);
+  bottom: var(--tk-space-3);
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: 50%;
+  box-shadow: var(--tk-shadow-sm);
+  color: var(--tk-ink-2);
+  cursor: pointer;
+}
+
+.to-bottom:hover {
+  color: var(--tk-ink);
+  background: var(--tk-seg-on);
+}
+
+/* how many blocks arrived since the reader scrolled up */
+.to-bottom-count {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  display: grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--tk-accent);
+  color: var(--tk-on-accent);
+  font-family: var(--tk-font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The empty state is a real element (#timeline-empty), so the language switch translates it. */
+.timeline-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: auto;
+  max-width: 36ch;
+  color: var(--tk-ink-3);
+  font-size: var(--tk-fs-sub);
+  text-align: center;
+  pointer-events: none;
+}
+.timeline-empty[hidden] { display: none; }
+
+/* What the page no longer holds of a long conversation. */
+.timeline-trimmed {
+  align-self: center;
+  margin: 0;
+  color: var(--tk-ink-3);
+  font-size: var(--tk-fs-sub);
+  text-align: center;
+}
+
+/* A message of Roland's the daemon did not take. */
+.entry-sending { opacity: 0.75; }
+.entry-failed { border-inline-start: 3px solid var(--tk-neg-line); }
+.entry-delivery {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--tk-space-2);
+  color: var(--tk-neg-text);
+  font-size: var(--tk-fs-sub);
+}
+.entry-delivery p { flex-basis: 100%; margin: 0; }
+
+.entry {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tk-space-1);
+  max-width: min(74ch, 92%);
+  padding: var(--tk-space-3) var(--tk-space-4);
+  border-radius: var(--tk-r-md);
+  animation: enter var(--tk-dur) var(--tk-ease) both;
+}
+
+.entry-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--tk-space-2);
+}
+
+.entry-meta {
+  font-size: var(--tk-fs-label, 11px);
+  color: var(--tk-ink-3);
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.entry-copy {
+  flex: 0 0 auto;
+  display: inline-flex;
+  padding: 2px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--tk-ink-3);
+  cursor: pointer;
+}
+
+.entry-copy:hover,
+.entry-copy:focus-visible {
+  color: var(--tk-ink);
+}
+
+.entry-copy[data-done] {
+  color: var(--tk-accent, var(--tk-ink));
+}
+
+/* with a mouse the copy button waits for the pointer; on touch it stays visible */
+@media (hover: hover) {
+  .entry-copy {
+    opacity: 0;
+    transition: opacity var(--tk-dur-fast) var(--tk-ease);
+  }
+
+  .entry:hover .entry-copy,
+  .entry-copy:focus-visible,
+  .entry-copy[data-done] {
+    opacity: 1;
+  }
+}
+
+.entry-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+/* Markdown answers: blocks stack with one gap, tables and code scroll inside the entry */
+.entry-body.md {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tk-space-2);
+  white-space: normal;
+}
+
+.md p,
+.md h3,
+.md h4,
+.md h5,
+.md h6,
+.md ul,
+.md ol,
+.md pre,
+.md .md-code,
+.md blockquote,
+.md hr,
+.md li > p {
+  margin: 0;
+}
+
+.md h3,
+.md h4,
+.md h5,
+.md h6 {
+  font-size: var(--tk-fs-body);
+  font-weight: 600;
+  line-height: 1.3;
+  text-wrap: balance;
+}
+
+.md h3 {
+  font-size: calc(var(--tk-fs-body) * 1.15);
+}
+
+.md strong {
+  font-weight: 600;
+}
+
+.md ul,
+.md ol {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-left: 1.4em;
+}
+
+.md li > ul,
+.md li > ol,
+.md li > pre,
+.md li > .md-code,
+.md li > p + p {
+  margin-top: 3px;
+}
+
+.md code {
+  font-family: var(--tk-font-mono);
+  font-size: 0.88em;
+  padding: 1px 5px;
+  border-radius: var(--tk-r-xs);
+  background: var(--tk-chip);
+  border: 1px solid var(--tk-line);
+  overflow-wrap: anywhere;
+}
+
+.md pre {
+  padding: var(--tk-space-2) var(--tk-space-3);
+  border-radius: var(--tk-r-sm);
+  background: var(--tk-input-bg);
+  border: 1px solid var(--tk-line);
+  overflow-x: auto;
+  white-space: pre;
+  font-family: var(--tk-font-mono);
+  font-size: var(--tk-fs-mono-s);
+  line-height: 1.5;
+}
+
+/* each code block carries its own copy button in its top right corner */
+.md .md-code {
+  position: relative;
+  min-width: 0;
+}
+
+.md .md-code pre {
+  padding-right: calc(var(--tk-space-3) + 26px);
+}
+
+/* 24 px tall at top 5 px: centred on the first code line, inside even a one-line block */
+.code-copy {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  display: inline-flex;
+  padding: 3px;
+  border: 1px solid var(--tk-line);
+  border-radius: 6px;
+  background: var(--tk-bg); /* opaque: code scrolling sideways passes under it unseen */
+  color: var(--tk-ink-3);
+  cursor: pointer;
+}
+
+.code-copy:hover,
+.code-copy:focus-visible {
+  color: var(--tk-ink);
+}
+
+.code-copy[data-done] {
+  color: var(--tk-accent, var(--tk-ink));
+}
+
+/* with a mouse the button waits for the pointer over the block; on touch it stays visible */
+@media (hover: hover) {
+  .code-copy {
+    opacity: 0;
+    transition: opacity var(--tk-dur-fast) var(--tk-ease);
+  }
+
+  .md-code:hover .code-copy,
+  .code-copy:focus-visible,
+  .code-copy[data-done] {
+    opacity: 1;
+  }
+}
+
+.md pre code {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: inherit;
+  overflow-wrap: normal;
+}
+
+.md .md-table {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.md table {
+  border-collapse: collapse;
+  font-size: var(--tk-fs-table, var(--tk-fs-sub));
+  font-variant-numeric: tabular-nums;
+}
+
+.md th,
+.md td {
+  padding: 6px 12px 6px 0;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--tk-line);
+  overflow-wrap: normal;
+}
+
+/* a path or name in a cell stays whole; a narrow table scrolls instead of splitting it */
+.md td code {
+  overflow-wrap: normal;
+  white-space: nowrap;
+}
+
+.md th {
+  font-weight: 600;
+  color: var(--tk-ink-2);
+  border-bottom-color: var(--tk-line-strong);
+  white-space: nowrap;
+}
+
+.md tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.md blockquote {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tk-space-2);
+  padding-left: var(--tk-space-3);
+  border-left: 2px solid var(--tk-line-2);
+  color: var(--tk-ink-2);
+}
+
+.md hr {
+  width: 100%;
+  border: 0;
+  border-top: 1px solid var(--tk-line);
+}
+
+.md a,
+.md .md-path {
+  color: var(--tk-accent-ink);
+}
+
+.md a {
+  text-underline-offset: 2px;
+}
+
+.md .md-path {
+  font-family: var(--tk-font-mono);
+  font-size: 0.88em;
+}
+
+.entry-user {
+  align-self: flex-end;
+  background: var(--tk-accent-soft);
+  border: 1px solid var(--tk-accent-line);
+}
+
+/* agent answers, thinking and errors fill the reading column; only Roland's own message is a bubble */
+.entry-assistant,
+.entry-thinking,
+.entry-error {
+  align-self: stretch;
+  max-width: none;
+}
+
+.entry-assistant {
+  background: linear-gradient(180deg, var(--tk-glass-top), var(--tk-glass-bot));
+  border: 1px solid var(--tk-line-2);
+}
+
+.entry-who {
+  font-size: var(--tk-fs-sub);
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--tk-ink-2);
+}
+
+.entry-user .entry-who {
+  color: var(--tk-accent-ink);
+}
+
+.entry[data-agent="claude"] .entry-who {
+  color: var(--ark-claude);
+}
+
+.entry[data-agent="codex"] .entry-who {
+  color: var(--ark-codex);
+}
+
+.entry-assistant[data-agent="claude"] {
+  background: linear-gradient(180deg, var(--ark-claude-soft), transparent), linear-gradient(180deg, var(--tk-glass-top), var(--tk-glass-bot));
+  border-color: var(--ark-claude-line);
+}
+
+.entry-assistant[data-agent="codex"] {
+  background: linear-gradient(180deg, var(--ark-codex-soft), transparent), linear-gradient(180deg, var(--tk-glass-top), var(--tk-glass-bot));
+  border-color: var(--ark-codex-line);
+}
+
+.entry-thinking[data-agent="claude"] {
+  border-left-color: var(--ark-claude-line);
+}
+
+.entry-thinking[data-agent="codex"] {
+  border-left-color: var(--ark-codex-line);
+}
+
+.entry-assistant.streaming .entry-body > :last-child::after {
+  content: "▍";
+  margin-left: 2px;
+  color: var(--tk-accent-ink);
+  animation: blink 1s steps(2, start) infinite;
+}
+
+/* the agent's readable thinking summary: quieter than its answer */
+.entry-thinking {
+  padding: var(--tk-space-2) var(--tk-space-3);
+  border-left: 2px solid var(--tk-line-2);
+  border-radius: 0;
+  font-size: var(--tk-fs-sub);
+  color: var(--tk-ink-3);
+}
+
+.entry-error {
+  color: var(--tk-neg-text);
+  background: var(--tk-neg-soft);
+  border: 1px solid var(--tk-neg-line);
+}
+
+/* room events: a centred pill without a header row */
+.entry-system {
+  align-self: center;
+  align-items: center;
+  gap: var(--tk-space-2);
+  padding: var(--tk-space-2) var(--tk-space-4);
+  color: var(--tk-ink-2);
+  background: var(--tk-chip);
+  border: 1px solid var(--tk-line-2);
+  border-radius: 20px;
+  font-size: var(--tk-fs-sub);
+  text-align: center;
+}
+
+.entry-system .entry-head {
+  display: none;
+}
+
+/* a thinking block folds to its header line; the chevron (or a click on the header) opens or folds it */
+.entry-thinking .entry-head {
+  cursor: pointer;
+}
+
+.entry-fold {
+  display: inline-grid;
+  vertical-align: -4px;
+  margin-right: var(--tk-space-1);
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--tk-ink-3);
+  cursor: pointer;
+  transition: transform var(--tk-dur-fast) var(--tk-ease);
+}
+
+.entry-fold:hover,
+.entry-fold:focus-visible {
+  color: var(--tk-ink);
+}
+
+.entry-thinking.folded .entry-fold {
+  transform: rotate(-90deg);
+}
+
+.entry-thinking.folded .entry-body {
+  display: none;
+}
+
+/* the top-bar switch: an open eye while thinking shows, a struck one while it is folded */
+.thinking-toggle .eye-off,
+.thinking-toggle[aria-pressed="true"] .eye-on {
+  display: none;
+}
+
+.thinking-toggle[aria-pressed="true"] .eye-off {
+  display: inline;
+}
+
+/* the closing download: a real button, centred, never a stretched block */
+.entry > a.btn {
+  align-self: center;
+  height: 32px;
+  font-size: var(--tk-fs-sub);
+}
+
+.entry-relay {
+  opacity: 0.85;
+  border-style: dashed;
+}
+
+.entry-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--tk-space-1);
+  margin-top: var(--tk-space-1);
+}
+
+/* ---- composer ---- */
+
+.composer {
+  align-self: center;
+  width: 100%;
+  max-width: var(--ark-col);
+  display: flex;
+  flex-direction: column;
+  gap: var(--tk-space-2);
+  padding: var(--tk-space-2);
+  border-radius: var(--tk-r-input, 16px);
+}
+
+.composer-row {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: var(--tk-space-2);
+}
+
+/* the paperclip sits level with the send button and matches the field's height */
+.attach-btn {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+}
+
+.attach-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* a file dragged over the composer: the whole box answers */
+.composer[data-drop] {
+  outline: 2px dashed var(--tk-accent);
+  outline-offset: 2px;
+}
+
+.composer textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  max-height: 200px;
+  resize: none;
+  padding: var(--tk-space-2) var(--tk-space-3);
+  border: 1px solid var(--tk-input-line);
+  border-radius: var(--tk-r-sm);
+  background: var(--tk-input-bg);
+  color: var(--tk-ink);
+  font: inherit;
+  line-height: 1.5;
+}
+
+.composer textarea:disabled {
+  opacity: 0.5;
+}
+
+/* who deals with the next room message; both by default, back to both after each send */
+.address {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--tk-space-1);
+  font-size: var(--tk-fs-sub);
+}
+
+.address-label {
+  color: var(--tk-ink-3);
+  padding-right: var(--tk-space-1);
+}
+
+.address-btn {
+  height: 28px;
+  padding: 0 var(--tk-space-3);
+  border: 1px solid var(--tk-line);
+  border-radius: 14px;
+  background: transparent;
+  color: var(--tk-ink-2);
+  font: inherit;
+  cursor: pointer;
+  transition: background var(--tk-dur-fast) var(--tk-ease);
+}
+
+.address-btn:hover {
+  background: var(--tk-seg-on);
+}
+
+.address-btn[aria-pressed="true"] {
+  background: var(--tk-seg-on);
+  border-color: var(--tk-line-strong);
+  color: var(--tk-ink);
+  font-weight: 500;
+}
+
+.attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--tk-space-1);
+}
+
+.attachments:empty {
+  display: none;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--tk-space-2);
+  max-width: 100%;
+  padding: var(--tk-space-1) var(--tk-space-2) var(--tk-space-1) var(--tk-space-3);
+  border: 1px solid var(--tk-line-2);
+  border-radius: 20px;
+  background: var(--tk-chip);
+  font-family: var(--tk-font-mono);
+  font-size: var(--tk-fs-mono-s);
+  color: var(--tk-ink-2);
+}
+
+.chip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chip-remove {
+  border: 0;
+  background: transparent;
+  color: var(--tk-ink-3);
+  font: inherit;
+  cursor: pointer;
+  padding: 0 var(--tk-space-1);
+}
+
+.chip-remove:hover {
+  color: var(--tk-ink);
+}
+
+.chip[data-state="uploading"] {
+  opacity: 0.6;
+}
+
+.chip[data-state="error"] {
+  border-color: var(--tk-neg-line);
+  color: var(--tk-neg-text);
+}
+
+/* ---- form controls: one height, body-size text, label above ---- */
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tk-space-1);
+  min-width: 0;
+  font-size: var(--tk-fs-label, 11px);
+  color: var(--tk-ink-3);
+}
+
+.input {
+  height: 42px;
+  padding: 0 var(--tk-space-3);
+  border: 1px solid var(--tk-input-line);
+  border-radius: var(--tk-r-sm);
+  background: var(--tk-input-bg);
+  color: var(--tk-ink);
+  font: inherit;
+  font-size: var(--tk-fs-body);
+}
+
+.input:focus {
+  outline: 2px solid var(--tk-accent);
+  outline-offset: 0;
+}
+
+textarea.input {
+  height: auto;
+  min-height: 100px;
+  max-height: 60vh;
+  padding: 10px var(--tk-space-3);
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.select {
+  position: relative;
+  display: block;
+}
+
+.select::after {
+  content: "▾";
+  position: absolute;
+  right: var(--tk-space-3);
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--tk-ink-3);
+  pointer-events: none;
+}
+
+.field select {
+  width: 100%;
+  height: 42px;
+  appearance: none;
+  padding: 0 var(--tk-space-6, 32px) 0 var(--tk-space-3);
+  border: 1px solid var(--tk-input-line);
+  border-radius: var(--tk-r-sm);
+  background: var(--tk-input-bg);
+  color: var(--tk-ink);
+  font: inherit;
+  font-size: var(--tk-fs-body);
+}
+
+.file-input {
+  position: absolute;
+  left: 4px;
+  bottom: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.file-input:focus-visible + .btn {
+  outline: 2px solid var(--tk-accent);
+  outline-offset: 2px;
+}
+
+.file-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--tk-fs-body);
+  color: var(--tk-ink-2);
+}
+
+/* ---- new room: a panel in the main area, one card per agent ---- */
+
+.new-room {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--tk-space-5) var(--tk-space-6);
+}
+
+/* ---- login (layout follows the Tenark console auth screen) ---- */
+
+.auth {
+  position: relative;
+  z-index: 1;
+  min-height: calc(100vh / var(--ark-zoom, 1));
+  min-height: calc(100dvh / var(--ark-zoom, 1));
+  display: grid;
+  place-items: center;
+  padding: 40px 16px;
+}
+
+.auth-card {
+  width: min(440px, 100%);
+  padding: 32px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--tk-space-4);
+}
+
+.auth-step {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tk-space-4);
+}
+
+.auth-brand {
+  display: flex;
+  align-items: center;
+  gap: var(--tk-space-3);
+}
+
+.auth-title {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 400;
+  letter-spacing: -0.02em;
+}
+
+.auth-title-md {
+  font-size: 26px;
+}
+
+.eyebrow {
+  font-size: var(--tk-fs-label, 11px);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--tk-ink-4);
+}
+
+.note {
+  margin: 0;
+  font-size: var(--tk-fs-sub, 13px);
+  color: var(--tk-ink-3);
+  line-height: 1.55;
+}
+
+.note.neg {
+  color: var(--tk-neg-text);
+}
+
+.note:empty {
+  display: none;
+}
+
+.or-divider {
+  display: flex;
+  align-items: center;
+  gap: var(--tk-space-3);
+}
+
+.or-divider .divider {
+  flex: 1;
+  height: 1px;
+  background: var(--tk-line-2);
+}
+
+.or-divider .sub {
+  font-size: var(--tk-fs-sub, 13px);
+  color: var(--tk-ink-3);
+}
+
+.form-tight {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tk-space-3);
+}
+
+.mono {
+  font-family: var(--tk-font-mono);
+}
+
+.otp {
+  font-size: 22px;
+  letter-spacing: 0.35em;
+  text-align: center;
+  height: 52px;
+}
+
+/* ---- motion ---- */
+
+@keyframes enter {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes blink {
+  to { visibility: hidden; }
+}
+
+/* soft and slow: a working dot breathes, it never flashes */
+@keyframes ark-pulse {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(0.9);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+
+@keyframes room-breath {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--room-dot) 45%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--room-dot) 12%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+  .timeline {
+    scroll-behavior: auto;
+  }
+}
+
+/* ---- phone width: the rail is a drawer behind a menu button, the header takes two rows ---- */
+
+@media (max-width: 760px) {
+  .app {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    padding: var(--tk-space-3) var(--tk-gutter-mobile) var(--tk-gutter-mobile);
+  }
+
+  .rail {
+    position: fixed;
+    z-index: 30;
+    top: var(--tk-space-3);
+    bottom: var(--tk-space-3);
+    left: var(--tk-space-3);
+    width: min(300px, calc(100vw / var(--ark-zoom, 1) - 56px));
+    background: var(--tk-glass-solid);
+    transform: translateX(calc(-100% - var(--tk-space-4)));
+    visibility: hidden;
+    transition: transform var(--tk-dur) var(--tk-ease), visibility 0s linear var(--tk-dur);
+  }
+
+  .app[data-rail="open"] .rail {
+    transform: none;
+    visibility: visible;
+    transition: transform var(--tk-dur) var(--tk-ease);
+  }
+
+  .rail-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    background: var(--tk-overlay);
+  }
+
+  .topbar {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "toggle title room conn"
+      "status status status status";
+    align-items: center;
+    column-gap: 10px;
+    row-gap: 10px;
+  }
+
+  .rail-toggle {
+    display: grid;
+    grid-area: toggle;
+  }
+
+  .thread-title {
+    grid-area: title;
+    font-size: 20px;
+  }
+
+  .room-state {
+    grid-area: room;
+  }
+
+  /* at phone width the icons alone carry the switches; their tooltips and labels say what they do */
+  .thinking-toggle-label,
+  .files-toggle-label {
+    display: none;
+  }
+
+  .thinking-toggle,
+  .files-toggle {
+    padding: 0 var(--tk-space-2);
+  }
+
+  #conn {
+    grid-area: conn;
+  }
+
+  .q-long {
+    display: none;
+  }
+
+  .q-short {
+    display: inline;
+  }
+
+
+  .agent-quota {
+    gap: 4px;
+  }
+
+  .q + .q::before {
+    margin-right: 0;
+  }
+
+  .entry-user {
+    max-width: 92%;
+  }
+
+  /* 16 px keeps a phone browser from zooming into the field on focus */
+  .composer textarea,
+  .input,
+  .field select {
+    font-size: 16px;
+  }
+
+  .new-room {
+    padding: var(--tk-space-4);
+  }
+
+}
+
