@@ -40,6 +40,12 @@ for f in build/gulpfile.vscode.ts build/gulpfile.vscode.web.ts build/gulpfile.re
   [[ -f "$f" ]] && sed -i 's#https://github.com/VSCodium/sourcemaps/#https://github.com/tenarkhq/arkestra-sourcemaps/#g' "$f"
 done
 
+# In the browser, webviews load VS Code's own webview frame. VS Code's source points it at a
+# fixed older commit, whose service worker this version refuses (every panel stays empty);
+# the frame published with the exact commit being built is the matching one.
+jq --arg commit "$( git rev-parse HEAD )" '.webviewContentExternalBaseUrlTemplate =
+    "https://{{uuid}}.vscode-cdn.net/stable/\($commit)/out/vs/workbench/contrib/webview/browser/pre/"' product.json > product.json.tmp && mv product.json.tmp product.json
+
 # Arkestra's own built-in extensions: copied in, compiled and installed with
 # the others.
 for EXT in ../arkestra-extensions/*/; do
