@@ -1,0 +1,22 @@
+# The editor server (the browser build of Arkestra) for one account. It listens only on a unix socket in
+# /run/arkestra, which only this account can open; arkestra.service (the login gate) is its only way in.
+[Unit]
+Description=Arkestra editor server
+After=network.target
+
+[Service]
+User=arkestra
+Group=arkestra
+UMask=0077
+RuntimeDirectory=arkestra
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+WorkingDirectory=~
+Environment=PATH=/home/arkestra/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStartPre=/bin/rm -f /run/arkestra/editor.sock
+ExecStart=/opt/arkestra/editor/bin/arkestra-server --socket-path /run/arkestra/editor.sock --without-connection-token --telemetry-level off --accept-server-license-terms
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
