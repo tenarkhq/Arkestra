@@ -12,7 +12,7 @@ UMask=0077
 WorkingDirectory=/opt/arkestra/gate
 EnvironmentFile=/etc/arkestra/arkestra.env
 Environment=ARKESTRA_EDITOR_SOCKET=/run/arkestra/editor.sock
-ExecStart=/usr/bin/node /opt/arkestra/gate/gate.mjs
+ExecStart=/opt/arkestra/editor/node /opt/arkestra/gate/gate.mjs
 Restart=on-failure
 RestartSec=3
 
