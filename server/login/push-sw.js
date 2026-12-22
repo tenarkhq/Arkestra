@@ -37,9 +37,16 @@ self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim(
 self.addEventListener("push", (event) => event.waitUntil(show()));
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
+  const room = event.notification.data?.room;
   event.waitUntil((async () => {
     const open = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    const phone = open.find((c) => new URL(c.url).pathname.startsWith("/_arkestra/m/"));
+    if (phone) {
+      if (room) phone.postMessage({ type: "open-room", room });
+      return phone.focus();
+    }
     const page = open.find((c) => new URL(c.url).origin === self.location.origin);
-    return page ? page.focus() : self.clients.openWindow("/");
+    if (page && !/iPhone|iPod|Android.+Mobile/.test(self.navigator.userAgent)) return page.focus();
+    return self.clients.openWindow(room ? `/_arkestra/m/#t=${encodeURIComponent(room)}` : "/");
   })());
 });

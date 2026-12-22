@@ -177,6 +177,9 @@ sudo scripts/install-server.sh --domain arkestra.example.com --caddy --with-clis
   Without it, point your own TLS proxy at `127.0.0.1:7850` (WebSockets on).
 - `--with-clis` installs the Claude Code and Codex CLIs for the account. Sign
   in once: `sudo -u arkestra -i claude` and `sudo -u arkestra -i codex login`.
+- On a phone the same address opens a page made for it: the threads and
+  rooms, writing, permission questions and notifications, without the editor.
+  Add it to the home screen; an iPhone allows notifications only from there.
 - Later, `git pull` and `sudo scripts/install-server.sh --update`: it waits
   until no room has a turn running and keeps the previous build in
   `/opt/arkestra/editor.old`.

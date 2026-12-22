@@ -1,6 +1,6 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { dueSlot, nextRun, zoned, type Setup } from '../templates/schedule';
+import { dueSlot, nextRun, scheduleOf, zoned, type Setup } from '../templates/schedule';
 
 const tz = 'Europe/Budapest';
 
@@ -25,4 +25,12 @@ test('a due slot comes once', () => {
 	assert.equal(new Date(slot).toISOString(), '2026-12-22T05:30:00.000Z');
 	setup.lastRun = { slot, at: now, started: true };
 	assert.equal(dueSlot(setup, now), null);
+});
+
+test('the form\'s values as a schedule', () => {
+	assert.equal(scheduleOf({ schedule: 'none', time: '06:30' }), undefined);
+	assert.deepEqual(scheduleOf({ schedule: 'days', days: '0,3', time: '06:30', timeZone: tz }), { mode: 'days', time: '06:30', days: [0, 3], timeZone: tz });
+	assert.deepEqual(scheduleOf({ schedule: 'days', days: '', time: '06:30' }), { field: 'days' });
+	assert.deepEqual(scheduleOf({ schedule: 'once', date: '', time: '06:30' }), { field: 'date' });
+	assert.deepEqual(scheduleOf({ schedule: 'daily', time: '' }), { field: 'time' });
 });

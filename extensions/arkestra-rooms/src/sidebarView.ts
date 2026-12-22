@@ -20,7 +20,7 @@ import { projectName, type ThreadSummary } from './threads';
 /** The sections in globalState: [{ id, name, threadIds }]. */
 export /** A non-empty string from the page. */
 const text = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
-const SECTIONS_KEY = 'arkestra.rooms.sections';
+export const SECTIONS_KEY = 'arkestra.rooms.sections';
 const NEW_CHAT = 'arkestra.rooms.newChat';
 /** The Claude desktop app's session ids (`local_…`) learned so far: a linked session names its starter by one. */
 const HOSTS_KEY = 'arkestra.rooms.claudeHosts';
@@ -68,6 +68,8 @@ export interface SidebarSource {
 	continuedSessions(): Promise<ReadonlyMap<string, string>>;
 	/** The threads whose messages hold every word of the query. */
 	textHits?(query: string): Promise<ReadonlySet<string>>;
+	/** Where the user's sections are kept when every page shares them (the room engine); none: this window's own storage. */
+	readonly sectionStore?: { get(): unknown; set(sections: readonly Section[]): Promise<void> };
 	/** Threads, boards or pins changed. */
 	readonly onDidChange: vscode.Event<void>;
 }
@@ -203,12 +205,20 @@ export class SidebarView implements vscode.WebviewViewProvider, vscode.Disposabl
 	}
 
 	private sections(): Section[] {
-		return parseSections(this.context.globalState.get(SECTIONS_KEY));
+		return parseSections(this.storedSections());
 	}
 
 	private async save(sections: readonly Section[]): Promise<void> {
-		await this.context.globalState.update(SECTIONS_KEY, sections);
+		await this.keepSections(sections);
 		this.schedule(false);
+	}
+
+	private storedSections(): unknown {
+		return this.source.sectionStore ? this.source.sectionStore.get() : this.context.globalState.get(SECTIONS_KEY);
+	}
+
+	private async keepSections(sections: readonly Section[]): Promise<void> {
+		await (this.source.sectionStore ? this.source.sectionStore.set(sections) : this.context.globalState.update(SECTIONS_KEY, sections));
 	}
 
 	/** A new section with the name typed in place in the left bar. */
@@ -234,12 +244,12 @@ export class SidebarView implements vscode.WebviewViewProvider, vscode.Disposabl
 		this.dirty = false;
 		const threads = await this.source.threads();
 		this.shown = threads;
-		const stored = this.context.globalState.get(SECTIONS_KEY);
+		const stored = this.storedSections();
 		let sections = stored === undefined ? sectionsFromCategories(threads, () => randomBytes(6).toString('hex')) : this.sections();
 		const kept = keepThreads(sections, new Set(threads.map(t => t.id)));
 		if (stored === undefined || kept !== sections) {
 			sections = [...kept];
-			await this.context.globalState.update(SECTIONS_KEY, sections);
+			await this.keepSections(sections);
 		}
 		const q = this.query;
 		const selected = this.selected();

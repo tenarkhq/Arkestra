@@ -28,8 +28,29 @@ export interface Setup {
 	readonly quotaLimit?: number;
 	/** Skip a run when the repository's base has no commit since the last run. */
 	readonly onlyNewCommits?: boolean;
+	/** The form's values, so the setup opens in the form again. */
+	readonly values?: Readonly<Record<string, string>>;
 	readonly createdAt: number;
 	lastRun?: { readonly slot: number; readonly at: number; readonly started: boolean; readonly reason?: string; readonly roomId?: string; readonly head?: string };
+}
+
+/** The schedule a form's values ask for: none, or what is missing and where. */
+export function scheduleOf(v: Readonly<Record<string, string>>): Schedule | undefined | { readonly field: string } {
+	if (!v.schedule || v.schedule === 'none') {
+		return undefined;
+	}
+	if (!/^\d{2}:\d{2}$/.test(v.time ?? '')) {
+		return { field: 'time' };
+	}
+	const timeZone = v.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+	if (v.schedule === 'once') {
+		return /^\d{4}-\d{2}-\d{2}$/.test(v.date ?? '') ? { mode: 'once', time: v.time, date: v.date, timeZone } : { field: 'date' };
+	}
+	if (v.schedule === 'days') {
+		const days = (v.days ?? '').split(',').filter(Boolean).map(Number);
+		return days.length ? { mode: 'days', time: v.time, days, timeZone } : { field: 'days' };
+	}
+	return { mode: 'daily', time: v.time, timeZone };
 }
 
 /** A due slot later than this is not run late: it is skipped with its reason. */

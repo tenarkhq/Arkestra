@@ -10,12 +10,24 @@ import type { AgentRegistry } from './agent';
 import { FormRequests, formPage } from './pageForm';
 import { git, repoRoot } from './templates/gitio';
 import type { TemplateType } from './templates/types';
+import { nextRun, scheduleOf, type Setup } from './templates/schedule';
 import { templateFormSpec, templateRequest, type TemplateContext, type TemplateFormStrings, type TemplateRequest } from './templateSpec';
 import { FONT_ROOT, pageFonts } from './webviewFonts';
 
 export type { TemplateRequest } from './templateSpec';
 
 const VIEW_TYPE = 'arkestra.templateRoom';
+/** A scheduled run is skipped from this much used quota, when the user asked for that. */
+const QUOTA_LIMIT = 80;
+
+/** The saved setups, which the room engine keeps and starts on their schedule. */
+export interface SetupsApi {
+	list(): Promise<readonly Setup[]>;
+	save(setup: Omit<Setup, 'createdAt'>): Promise<void>;
+	remove(id: string): Promise<void>;
+	/** Starts it now and opens its thread. */
+	run(id: string): Promise<void>;
+}
 
 function strings(): TemplateFormStrings {
 	return {
@@ -49,6 +61,14 @@ function strings(): TemplateFormStrings {
 		goal: vscode.l10n.t('After the audit'), goalDoc: vscode.l10n.t('Audit document only'), goalApprove: vscode.l10n.t('Fixes after my approval'),
 		goalP0: vscode.l10n.t('Fix P0 at once'), goalP1: vscode.l10n.t('Fix P0–P1 at once'), goalP2: vscode.l10n.t('Fix P0–P2 at once'), goalP3: vscode.l10n.t('Fix everything at once'),
 		auditTest: vscode.l10n.t('Test command run at the end of the fix'),
+		saveName: vscode.l10n.t('Save as a template (name)'), saveHint: vscode.l10n.t('Empty: only this one room. A saved template can also start by itself.'),
+		saveOnly: vscode.l10n.t('Save only'), saveStart: vscode.l10n.t('Save and start now'),
+		schedule: vscode.l10n.t('When should it start by itself?'), scheduleNone: vscode.l10n.t('Not scheduled'), scheduleOnce: vscode.l10n.t('Once'), scheduleDaily: vscode.l10n.t('Daily'), scheduleDays: vscode.l10n.t('On chosen days'),
+		days: vscode.l10n.t('Days'), dayNames: [vscode.l10n.t('Mon'), vscode.l10n.t('Tue'), vscode.l10n.t('Wed'), vscode.l10n.t('Thu'), vscode.l10n.t('Fri'), vscode.l10n.t('Sat'), vscode.l10n.t('Sun')],
+		date: vscode.l10n.t('Date'), time: vscode.l10n.t('Time (yours)'), nextStart: vscode.l10n.t('Next start: {0}', '{0}'),
+		skip: vscode.l10n.t('When should it be skipped?'),
+		skipQuota: vscode.l10n.t('When more than {0}% of an agent\'s quota is used', QUOTA_LIMIT), skipQuotaDetail: vscode.l10n.t('The list of saved templates shows the skip and its reason.'),
+		skipSame: vscode.l10n.t('When there is no new commit since the last run'), skipSameDetail: vscode.l10n.t('A scheduled audit looks only at what came since.'),
 		reviewTitle: vscode.l10n.t('Brief check · {0}'), codingTitle: vscode.l10n.t('Coding · {0}'), auditTitle: vscode.l10n.t('Code audit · {0}'), sinceTitle: vscode.l10n.t('since {0}'),
 	};
 }
@@ -58,14 +78,15 @@ export class TemplateFormPage implements vscode.Disposable {
 	private panel: vscode.WebviewPanel | undefined;
 	private forms: FormRequests | undefined;
 
-	constructor(private readonly registry: AgentRegistry, private readonly start: (req: TemplateRequest) => Promise<void>) { }
+	constructor(private readonly registry: AgentRegistry, private readonly start: (req: TemplateRequest) => Promise<void>, private readonly setups?: SetupsApi) { }
 
 	dispose(): void {
 		this.panel?.dispose();
 	}
 
-	async open(preset?: readonly string[], task?: { type?: TemplateType; brief?: string }): Promise<void> {
-		const ctx = await this.context(preset, task);
+	async open(preset?: readonly string[], task?: { type?: TemplateType; brief?: string }, editing?: Setup): Promise<void> {
+		const saved = await this.setups?.list().catch(() => []) ?? [];
+		const ctx: TemplateContext = { ...await this.context(preset, task), ...(this.setups ? { saving: editing?.values ? { values: editing.values } : {} } : {}) };
 		const t = strings();
 		if (!this.panel) {
 			this.panel = vscode.window.createWebviewPanel(VIEW_TYPE, vscode.l10n.t('New template room'), vscode.ViewColumn.Active, { enableScripts: true, localResourceRoots: [FONT_ROOT] });
@@ -73,7 +94,7 @@ export class TemplateFormPage implements vscode.Disposable {
 			const panel = this.panel;
 			const forms = new FormRequests(message => void panel.webview.postMessage(message), vscode.l10n.t('Required'));
 			this.forms = forms;
-			panel.webview.onDidReceiveMessage(message => void forms.receive(message));
+			panel.webview.onDidReceiveMessage(message => void (message?.type === 'row' ? this.row(String(message.id), String(message.act)) : forms.receive(message)));
 			panel.onDidDispose(() => {
 				forms.cancelAll();
 				if (this.panel === panel) {
@@ -90,6 +111,11 @@ export class TemplateFormPage implements vscode.Disposable {
 			nonce: randomBytes(16).toString('base64'),
 			fonts: pageFonts(panel.webview),
 			spec,
+			rows: {
+				title: vscode.l10n.t('Saved templates'),
+				items: saved.map(s => ({ id: s.id, name: s.name, detail: setupLine(s), on: s.id === editing?.id })),
+				acts: [{ act: 'run', label: vscode.l10n.t('Start') }, { act: 'delete', label: vscode.l10n.t('Delete') }],
+			},
 			...(ctx.agents.length < 2 ? { empty: vscode.l10n.t('A template room needs two ready agents. Connect another agent first.') } : {}),
 		});
 		if (ctx.agents.length < 2) {
@@ -100,16 +126,61 @@ export class TemplateFormPage implements vscode.Disposable {
 			if ('message' in req) {
 				return req;
 			}
+			const name = (v.saveName ?? '').trim();
+			const schedule = scheduleOf(v);
+			if (schedule && 'field' in schedule) {
+				return { field: schedule.field, message: vscode.l10n.t('Required') };
+			}
+			if (schedule && !name) {
+				return { field: 'saveName', message: vscode.l10n.t('A scheduled room needs a name.') };
+			}
 			try {
+				if (name && this.setups) {
+					const id = editing?.id ?? randomBytes(6).toString('hex');
+					const skip = (v.skip ?? '').split(',');
+					const { saveOnly, ...values } = v;
+					const project = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+					await this.setups.save({ id, name, request: req, values, ...(project ? { project } : {}), ...(schedule ? { schedule, ...(skip.includes('quota') ? { quotaLimit: QUOTA_LIMIT } : {}), ...(skip.includes('same') ? { onlyNewCommits: true } : {}) } : {}) });
+					if (!saveOnly) {
+						await this.setups.run(id);
+					} else {
+						setTimeout(() => void this.open(preset), 0);
+					}
+					return undefined;
+				}
 				await this.start(req);
 				return undefined;
 			} catch (error) {
 				return { message: vscode.l10n.t('The template room could not start: {0}', error instanceof Error ? error.message : String(error)) };
 			}
 		});
-		// Started (the thread opened) or cancelled: the page has done its work.
-		if (this.panel === panel && (values || !this.forms?.has(spec.id))) {
+		// Started (the thread opened) or cancelled: the page has done its work. Only saved: it shows the list again.
+		if (this.panel === panel && !values?.saveOnly && (values || !this.forms?.has(spec.id))) {
 			panel.dispose();
+		}
+	}
+
+	/** A saved template's row: open it in the form, start it, or delete it. */
+	private async row(id: string, act: string): Promise<void> {
+		const setup = (await this.setups!.list()).find(s => s.id === id);
+		if (!setup) {
+			return;
+		}
+		try {
+			if (act === 'run') {
+				await this.setups!.run(id);
+				this.panel?.dispose();
+			} else if (act === 'delete') {
+				const yes = vscode.l10n.t('Delete');
+				if (await vscode.window.showWarningMessage(vscode.l10n.t('Delete the saved template {0}? Its rooms stay.', setup.name), { modal: true }, yes) === yes) {
+					await this.setups!.remove(id);
+					await this.open();
+				}
+			} else {
+				await this.open(undefined, undefined, setup);
+			}
+		} catch (error) {
+			void vscode.window.showErrorMessage(vscode.l10n.t('The template room could not start: {0}', error instanceof Error ? error.message : String(error)));
 		}
 	}
 
@@ -120,4 +191,15 @@ export class TemplateFormPage implements vscode.Disposable {
 		const branch = repo ? (await git(repo, ['rev-parse', '--abbrev-ref', 'HEAD']).catch(() => ({ out: '' }))).out.trim() : '';
 		return { agents, ...(preset ? { preset } : {}), ...(task ? { task } : {}), ...(repo ? { repo } : {}), ...(branch ? { branch } : {}) };
 	}
+}
+
+/** A saved template's line: when it starts next, and what its last scheduled start came to. */
+function setupLine(s: Setup): string {
+	const at = (ms: number, timeZone?: string) => new Date(ms).toLocaleString(vscode.env.language, { weekday: 'long', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', ...(timeZone ? { timeZone } : {}) });
+	const next = s.schedule ? nextRun(s.schedule, Math.max(s.lastRun?.slot ?? 0, Date.now())) : null;
+	const zone = s.schedule?.timeZone;
+	return [
+		next ? vscode.l10n.t('next: {0}', at(next, zone)) : vscode.l10n.t('started by hand'),
+		...(s.lastRun ? [s.lastRun.started ? vscode.l10n.t('last: {0}', at(s.lastRun.at, zone)) : vscode.l10n.t('last: skipped, {0}', s.lastRun.reason ?? '')] : []),
+	].join(' · ');
 }

@@ -56,6 +56,10 @@ export interface TemplateFormStrings {
 	readonly goal: string; readonly goalDoc: string; readonly goalApprove: string; readonly goalP0: string; readonly goalP1: string; readonly goalP2: string; readonly goalP3: string;
 	readonly auditTest: string;
 	/** Titles of the new room: `{0}` is the brief's first line, the scope or the base branch. */
+	readonly saveName: string; readonly saveHint: string; readonly saveOnly: string; readonly saveStart: string;
+	readonly schedule: string; readonly scheduleNone: string; readonly scheduleOnce: string; readonly scheduleDaily: string; readonly scheduleDays: string;
+	readonly days: string; readonly dayNames: readonly string[]; readonly date: string; readonly time: string; readonly nextStart: string;
+	readonly skip: string; readonly skipQuota: string; readonly skipQuotaDetail: string; readonly skipSame: string; readonly skipSameDetail: string;
 	readonly reviewTitle: string; readonly codingTitle: string; readonly auditTitle: string; readonly sinceTitle: string;
 }
 
@@ -69,9 +73,33 @@ export interface TemplateContext {
 	/** The workspace's git repository and its current branch; coding and audit need one. */
 	readonly repo?: string;
 	readonly branch?: string;
+	/** Setups can be saved and scheduled (the room engine keeps them); `values`: a saved one's, to open it again. */
+	readonly saving?: { readonly values?: Readonly<Record<string, string>> };
 }
 
 const fill = (text: string, value: string) => text.replace('{0}', value);
+
+/** The last part of the form: a name keeps the setup, and a kept one can start by itself. */
+function saveFields(t: TemplateFormStrings): FormSpec['fields'] {
+	const timed = { field: 'schedule', in: ['once', 'daily', 'days'] };
+	return [
+		{ kind: 'text', id: 'saveName', label: t.saveName, hint: t.saveHint, optional: true },
+		{
+			kind: 'choice', id: 'schedule', label: t.schedule, style: 'chips', options: [
+				{ value: 'none', label: t.scheduleNone }, { value: 'once', label: t.scheduleOnce }, { value: 'daily', label: t.scheduleDaily }, { value: 'days', label: t.scheduleDays },
+			],
+		},
+		{ kind: 'many', id: 'days', label: t.days, style: 'chips', value: '0', options: t.dayNames.map((label, i) => ({ value: String(i), label })), when: { field: 'schedule', in: ['days'] } },
+		{ kind: 'text', id: 'date', label: t.date, input: 'date', optional: true, when: { field: 'schedule', in: ['once'] } },
+		{ kind: 'text', id: 'time', label: t.time, input: 'time', value: '06:30', optional: true, when: timed },
+		{
+			kind: 'many', id: 'skip', label: t.skip, style: 'checks', value: 'quota,same', when: timed, options: [
+				{ value: 'quota', label: t.skipQuota, detail: t.skipQuotaDetail }, { value: 'same', label: t.skipSame, detail: t.skipSameDetail },
+			],
+		},
+		{ kind: 'note', id: 'next', label: t.nextStart, next: true, when: timed },
+	];
+}
 
 /** The whole form: every type's fields, each shown only for its type (and for its choices). */
 export function templateFormSpec(ctx: TemplateContext, t: TemplateFormStrings): FormSpec {
@@ -83,7 +111,7 @@ export function templateFormSpec(ctx: TemplateContext, t: TemplateFormStrings): 
 	const audit = { field: 'type', in: ['audit'] };
 	const repo = { field: 'type', in: ['coding', 'audit'] };
 	const brief = ctx.task?.brief ?? '';
-	return {
+	const spec: FormSpec = {
 		id: 'template',
 		title: t.formTitle,
 		intro: t.intro,
@@ -124,8 +152,12 @@ export function templateFormSpec(ctx: TemplateContext, t: TemplateFormStrings): 
 				],
 			},
 			{ kind: 'text', id: 'auditTest', label: t.auditTest, hint: t.testHint, optional: true, when: { field: 'goal', in: ['approve', 'P0', 'P1', 'P2', 'P3'] } },
+			...(ctx.saving ? saveFields(t) : []),
 		],
+		...(ctx.saving ? { also: { id: 'saveOnly', label: t.saveOnly, when: 'saveName', submit: t.saveStart } } : {}),
 	};
+	const saved = ctx.saving?.values;
+	return saved ? { ...spec, fields: spec.fields.map(f => f.kind !== 'note' && saved[f.id] !== undefined ? { ...f, value: saved[f.id] } : f) } : spec;
 }
 
 /** The room asked for, from the form's checked values (readForm), or what is wrong and where. */

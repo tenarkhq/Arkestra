@@ -40,6 +40,13 @@ notifications `{ event, ... }`:
   without shared memory. A permission question is different: it goes to every page, one opened later too
   (`permission.waiting`), the first answer counts (`permission.done` tells the rest), and it waits until then.
 
+- `sections.get`, `sections.set` (the left bar's sections: one list for every page and the phone).
+- `phone.*` (`engine/src/phone.ts`) makes what the phone page (`server/m`) shows: `phone.home`, `phone.thread`,
+  `phone.open` (a CLI session as a thread), `phone.say`, `phone.stop`, `phone.new`, `phone.template`,
+  `phone.options`; `permission.answer` answers a question there. The gate passes only these on (`POST
+  /_arkestra/call`), and tells the page that something changed (`GET /_arkestra/events`).
+- A local agent's turn works in its thread's own project folder, whichever page or phone sent the message.
+
 ## Steps
 
 1. Engine process with the rooms and the local Claude and Codex agents; the extension uses it; one page.
