@@ -11,10 +11,10 @@ import { AgentRegistry, type Agent, type CloudSession, type CloudSessions, type 
 import { AgentNotReadyError, Room, RoomOpener, followSessionName, importedRoomState, newRoomState, type Message, type RoomState } from './room';
 import { agentKind, cleanSessionMessages, continueOn, elsewhere, healAdopted, homeOf, isForeign, placeLocalSessions, type ListedSession } from './sessionHome';
 import { RoomStore } from './store';
-import { EngineClient, EngineStore, RemoteRoom } from './remoteRoom';
+import { EngineClient, EngineStore, RemoteRoom, RemoteRun, UnreachableStore } from './remoteRoom';
 import { SessionFollow } from './sessionFollow';
 import { laneAgent, laneEntries, type LaneEntry } from './lanes';
-import { copyFile, mkdir, readFile, stat } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { statSync } from 'node:fs';
 import { progressItems, taskRooms, type TaskRoom } from './tasks';
 import { TURN_TEXT, turnState, workHtml } from './work';
@@ -33,10 +33,11 @@ import { BestOfN } from './bestUi';
 import { ArtifactGallery } from './artifactsUi';
 import { SidebarView, machineNames } from './sidebarView';
 import { contextPercent, ringSvg, statusText, tightestLimit, usageLine, formatTokens } from './usage';
-import { GitTemplateIO, createWorkTrees } from './templates/gitio';
-import { TemplateRun } from './templates/run';
+import { GitTemplateIO } from './templates/gitio';
+import { templateState } from './templates/open';
+import { TemplateRun, type RunHandle } from './templates/run';
+import { matches } from './sections';
 import type { Role } from './templates/signals';
-import type { CodeState, ReviewState, TemplateState } from './templates/types';
 import { ROOM_ID_KEY, ROOM_SCHEME, historyTurns, projectName, roomIdFromHistory, roomIdFromSessionPath, summarize, titleFrom, type ProjectThreads, type ThreadSummary } from './threads';
 import { rowState, type RowState } from './leftBar';
 import { ThreadViews } from './threadView';
@@ -87,7 +88,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 	if (engineSocket && !engine) {
 		void vscode.window.showErrorMessage(vscode.l10n.t('The room engine is not running; the rooms are not available.'));
 	}
-	const store: Pick<RoomStore, 'save' | 'load' | 'remove' | 'list'> = engine ? new EngineStore(engine) : new RoomStore(path.join(context.globalStorageUri.fsPath, 'rooms'));
+	const store: Pick<RoomStore, 'save' | 'load' | 'remove' | 'list'> = engine ? new EngineStore(engine) : engineSocket ? new UnreachableStore() : new RoomStore(path.join(context.globalStorageUri.fsPath, 'rooms'));
 	const makeRoom = (state: RoomState): Room => engine ? new RemoteRoom(state, registry, engine) : new Room(state, registry);
 	// One Room object per room: a running round and a mid-run invite must share it.
 	const loaded = new Map<string, Room>();
@@ -493,13 +494,20 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 	context.subscriptions.push(changesUi, currentChanged.event(() => changesUi?.refresh()));
 
 	// ---- Template rooms (review, coding, audit) ----------------------------------------
-	const runs = new Map<string, TemplateRun>();
-	const ensureRun = (room: Room): TemplateRun | undefined => {
+	const runs = new Map<string, RunHandle>();
+	const ensureRun = (room: Room): RunHandle | undefined => {
 		const state = room.state.template;
 		if (!state) {
 			return undefined;
 		}
 		let run = runs.get(room.id);
+		if (!run && engine) {
+			// The run is the engine's; the turns' activity comes with its turn events (engine.onTurn).
+			const remote = new RemoteRun(room, engine);
+			void remote.refresh().catch(() => undefined);
+			run = remote;
+			runs.set(room.id, run);
+		}
 		if (!run) {
 			const io = new GitTemplateIO(() => state.code ? { repo: state.code.repo, base: state.code.base, dirs: state.code.dirs, branches: state.code.branches, coordinator: state.code.coordinator } : undefined);
 			run = new TemplateRun(room, state, io, (_role, agentId, event) => {
@@ -519,7 +527,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 	};
 
 	/** Streams a template room into a chat response until nobody works; `pauseOnCancel`: the stop button pauses the room. */
-	const streamRun = async (run: TemplateRun, stream: vscode.ChatResponseStream, token: vscode.CancellationToken, pauseOnCancel: boolean) => {
+	const streamRun = async (run: RunHandle, stream: vscode.ChatResponseStream, token: vscode.CancellationToken, pauseOnCancel: boolean) => {
 		const quote = (text: string) => text.replace(/\n/g, '\n> ');
 		const sub = run.on(e => {
 			switch (e.kind) {
@@ -572,31 +580,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 	/** `prompt`: the message with its @-referenced material; addressing reads the user's own text. */
 	const templateTurn = async (room: Room, request: RoomRequest, prompt: string, stream: vscode.ChatResponseStream, token: vscode.CancellationToken) => {
 		const run = ensureRun(room)!;
-		run.unpause();
-		if (request.command === 'continue') {
-			if (run.state.pending) {
-				run.engine.resume();
-			} else if (request.prompt.trim()) {
-				room.addUser(prompt);
-				await run.engine.user(prompt, run.addressed(request.prompt));
-			} else {
-				run.state.ended = undefined;
-				for (const role of ['A', 'B'] as Role[]) {
-					if (run.state.waiting[role] === undefined) {
-						continue;
-					}
-					await run.engine.user(vscode.l10n.t('Continue.'), [role]);
-				}
-			}
-		} else if (request.command === 'approve') {
-			if (request.prompt.trim()) {
-				room.addUser(prompt);
-			}
-			run.engine.approvePlan(prompt.trim());
-		} else {
-			room.addUser(prompt);
-			await run.engine.user(prompt, run.addressed(request.prompt));
-		}
+		await run.word({ command: request.command, prompt, raw: request.prompt, continueText: vscode.l10n.t('Continue.') });
 		await streamRun(run, stream, token, true);
 	};
 
@@ -1127,7 +1111,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 			const history = historyTurns(room?.messages ?? []).map(turn => turn.kind === 'request'
 				? new RequestTurn(turn.prompt, undefined, [], ROOM_SCHEME, [])
 				: new vscode.ChatResponseTurn2([new vscode.ChatResponseMarkdownPart(turn.markdown)], { metadata: room ? { [ROOM_ID_KEY]: room.id } : {} }, ROOM_SCHEME));
-			const run = room && runs.get(room.id);
+			// A template room's run: in the engine it may be working although this page never opened the room.
+			const run = room?.state.template ? ensureRun(room) : undefined;
+			if (run instanceof RemoteRun) {
+				await run.refresh().catch(() => undefined);
+			}
 			return {
 				...(room ? { title: room.state.title } : {}),
 				history,
@@ -1240,37 +1228,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 			await room.invite(req.members[role].id);
 		}
 		const folder = path.join(context.globalStorageUri.fsPath, 'room-files', room.id);
-		await mkdir(folder, { recursive: true });
-		let review: ReviewState | undefined;
-		if (req.review) {
-			const project = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? '';
-			const local = req.review.source && !/^https?:/.test(req.review.source) ? path.resolve(project, req.review.source) : undefined;
-			const isFile = local ? await stat(local).then(st => st.isFile(), () => false) : false;
-			if (local && isFile) {
-				await copyFile(local, path.join(folder, 'v1.md'));
-			}
-			review = {
-				reviewer: req.review.reviewer,
-				prompt: req.review.source && !isFile ? `${req.review.prompt}\n\nAz anyag: ${req.review.source}` : req.review.prompt,
-				...(req.review.source ? { source: req.review.source } : {}),
-				version: isFile ? 1 : 0,
-				strict: req.review.strict,
-			};
-		}
-		let code: CodeState | undefined;
-		if (req.code) {
-			const trees = await createWorkTrees(req.code.repo, req.code.base, room.id, { A: req.members.A.name, B: req.members.B.name });
-			code = { ...req.code, ...trees };
-		}
-		const state: TemplateState = {
-			type: req.type, members: req.members, folder, rounds: 0, max: req.max, briefed: {}, waiting: {},
-			...(review ? { review } : {}),
-			...(code ? { code } : {}),
-			...(req.audit ? { audit: { ...req.audit, phase: 'audit' as const, done: {} } } : {}),
-		};
+		const state = await templateState(req, room.id, folder, vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? '');
 		room.state.template = state;
 		await store.save(room.state);
-		ensureRun(room)!.engine.start();
+		await ensureRun(room)!.start();
 		refreshThreads();
 		await threads.open(room.id);
 	};
@@ -1293,6 +1254,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 			machineSessions: () => sessionAgents().map(a => ({ id: a.id, name: a.name, sessions: (fresh?: boolean) => listedSessions(a, fresh) })),
 			adoptSession: (agentId, session) => adoptSession(agentId, session, false),
 			refreshSessions: () => sessionLists.clear(),
+			textHits: async query => new Set((await store.list()).map(s => loaded.get(s.id)?.state ?? s)
+				.filter(s => s.messages.some(m => m.text && matches(m.text, query))).map(s => s.id)),
 			continuedSessions: async () => new Map((await store.list()).flatMap(s => Object.entries((loaded.get(s.id)?.state ?? s).adopted ?? {}).map(([agentId, a]) => [`${agentId}\n${a.session}`, s.id] as const))),
 			onDidChange: changedThreads.event,
 		}),
@@ -1405,6 +1368,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 				await vscode.window.tabGroups.close(tabs);
 			}
 			threads.close(room.id);
+			(runs.get(room.id) as { dispose?(): void } | undefined)?.dispose?.();
 			runs.delete(room.id);
 			loaded.delete(room.id);
 			follow.detach(room.id);
@@ -1477,10 +1441,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 			return;
 		}
 		if (room.state.template) {
-			const run = ensureRun(room)!;
-			run.unpause();
-			room.addUser(text);
-			await run.engine.user(text, run.addressed(text));
+			await ensureRun(room)!.word({ prompt: text, raw: text, continueText: vscode.l10n.t('Continue.') });
 			return;
 		}
 		if (!room.roster.length) {
@@ -1540,7 +1501,21 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 		engine.hooks.set('hook.shared', async p => await loaded.get(p.roomId)?.shared?.());
 		engine.hooks.set('hook.forAgent', async p => await loaded.get(p.roomId)?.forAgent?.(agentOf(p.agentId), p.messages) ?? p.messages);
 		engine.hooks.set('hook.afterTurn', async p => { await loaded.get(p.roomId)?.afterTurn?.(agentOf(p.agentId), p.reply); });
-		engine.hooks.set('hook.permission', async p => await permissions.ask(p.agent, p.machine, p.request, new AbortController().signal));
+		// Every page shows a permission question; the first answer counts, and the others let go of theirs.
+		const asked = new Map<number, AbortController>();
+		context.subscriptions.push(new vscode.Disposable(engine.onPermissionDone(id => {
+			asked.get(id)?.abort();
+			asked.delete(id);
+		}).dispose));
+		engine.hooks.set('hook.permission', async p => {
+			if (asked.has(p.id)) {
+				return await new Promise(() => { }); // shown here already
+			}
+			const abort = new AbortController();
+			asked.set(p.id, abort);
+			return await permissions.ask(p.agent, p.machine, p.request, abort.signal);
+		});
+		void engine.request('permission.waiting').catch(() => undefined);
 	}
 	return {
 		registerAgent: agent => new vscode.Disposable(registry.register(agent).dispose),

@@ -10,6 +10,8 @@
 //   ARKESTRA_PORT           loopback port of the gate (default 7850); ARKESTRA_HOST (default 127.0.0.1)
 //   ARKESTRA_AUTH_FILE      the login record (default ~/.config/arkestra/auth.json, see auth-setup.mjs)
 //   ARKESTRA_KEY_FILE       the secret the editor's key storage is sealed with (default beside the login record)
+//   ARKESTRA_LANG           the notices' language: en (default) or hu
+//   ARKESTRA_ENGINE_SOCKET  the room engine's socket: its news (a room waits, is done, stopped) becomes a push
 import { createServer, request } from "node:http";
 import { connect } from "node:net";
 import { createHmac, randomBytes } from "node:crypto";
@@ -21,6 +23,7 @@ import {
   AuthStore, checkPassword, createSession, sessionFor, endSession, sessionId, onSessionEnd,
   passkeyChallenge, passkeyLogin, passkeyRegistrationOptions, passkeyRegister, confirmPassword, publicState,
 } from "./auth.mjs";
+import { PushHub, PUSH_KINDS } from "./push.mjs";
 
 const ORIGIN = new URL(required("ARKESTRA_ORIGIN")).origin;
 const RP_ID = new URL(ORIGIN).hostname;
@@ -59,6 +62,71 @@ async function freshAuth() {
   }
 }
 const storageSecret = await loadOrCreateSecret(KEY_FILE);
+
+// ---- push: the devices that asked for notices, and the room engine's news that becomes one
+const push = new PushHub({ file: path.join(path.dirname(AUTH_FILE), "push.json"), subject: ORIGIN, onError: (err) => console.error(`Arkestra gate: ${err.message}`) });
+try { await push.load(); } catch (err) { console.error(`Arkestra gate: notifications unavailable: ${err.message}`); }
+followEngine(process.env.ARKESTRA_ENGINE_SOCKET);
+
+// The notices' own words, in the install's language (ARKESTRA_LANG: en, hu).
+const TEXT = { en: { turnDone: "The agents finished their turn." }, hu: { turnDone: "Az ügynökök befejezték a kört." } }[process.env.ARKESTRA_LANG === "hu" ? "hu" : "en"];
+
+function followEngine(socketPath) {
+  if (!socketPath) return;
+  const rooms = new Map();
+  const title = (id) => rooms.get(id)?.title || "Arkestra";
+  // One notice per room and kind until the user writes in that room again (as 2ARK did).
+  const told = new Set();
+  const tell = (kind, roomId, body) => {
+    if (told.has(`${roomId}\n${kind}`)) return;
+    told.add(`${roomId}\n${kind}`);
+    push.notify({ kind, room: roomId, title: title(roomId), body }).catch(() => {});
+  };
+  const wrote = (state) => state.messages?.at(-1)?.author?.kind === "user";
+  const onNotice = (n) => {
+    if (n.event === "room" && n.state?.id) {
+      rooms.set(n.state.id, n.state);
+      if (wrote(n.state)) for (const kind of PUSH_KINDS) told.delete(`${n.state.id}\n${kind}`);
+    }
+    else if (n.event === "removed") rooms.delete(n.roomId);
+    else if (n.event === "attention") tell(n.kind, n.roomId, n.text);
+    else if (n.event === "running" && n.running === false && !rooms.get(n.roomId)?.template) tell("done", n.roomId, TEXT.turnDone);
+    else if (n.event === "template") {
+      const run = n.run ?? {};
+      const members = Object.values(rooms.get(n.roomId)?.template?.members ?? {}).map((m) => m.name);
+      if (run.kind === "wait") tell("wait", n.roomId, `${run.name}: ${run.question}`);
+      else if (run.kind === "end") tell("done", n.roomId, run.reason);
+      // A pause the agents caused (an error, no answer) is news; one the user made is not.
+      else if (run.kind === "paused" && members.some((name) => String(run.reason).startsWith(name))) tell("error", n.roomId, run.reason);
+    }
+  };
+  const open = () => {
+    const socket = connect(socketPath);
+    let buffer = "";
+    socket.setEncoding("utf8");
+    socket.on("connect", () => {
+      // Only a follower: the engine asks the open pages, never the gate, what a turn needs.
+      socket.write(`${JSON.stringify({ id: 2, method: "peer.observe" })}\n`);
+      socket.write(`${JSON.stringify({ id: 1, method: "rooms.list" })}\n`);
+    });
+    socket.on("data", (chunk) => {
+      buffer += chunk;
+      let at;
+      while ((at = buffer.indexOf("\n")) >= 0) {
+        const line = buffer.slice(0, at);
+        buffer = buffer.slice(at + 1);
+        let m;
+        try { m = JSON.parse(line); } catch { continue; }
+        if (m.id === 1 && Array.isArray(m.result)) for (const state of m.result) rooms.set(state.id, state);
+        else if (m.method) socket.write(`${JSON.stringify({ id: m.id, error: "the gate answers no hooks" })}\n`);
+        else if (m.event) onNotice(m);
+      }
+    });
+    socket.on("error", () => socket.destroy());
+    socket.on("close", () => setTimeout(open, 5000).unref());
+  };
+  open();
+}
 
 async function loadOrCreateSecret(file) {
   try {
@@ -151,6 +219,13 @@ async function gateRoute(req, res, url, token, session) {
   }
   if (!url.pathname.startsWith(`${BASE}/`)) return false;
   if (req.method === "GET" && route === "/state") return send(res, 200, publicState(auth, session)), true;
+  if (req.method === "GET" && route.startsWith("/push/")) {
+    if (!session) return send(res, 401, { error: "login required" }), true;
+    if (route === "/push/key") return send(res, 200, { publicKey: push.publicKey ?? null, kinds: PUSH_KINDS }), true;
+    if (route === "/push/latest") return send(res, 200, { notices: push.latest(Number(url.searchParams.get("since")) || 0) }), true;
+    if (route === "/push/device") return send(res, 200, { device: push.find(String(url.searchParams.get("endpoint") ?? "")) }), true;
+    return send(res, 404, { error: "not found" }), true;
+  }
   if (req.method !== "POST") return send(res, 405, { error: "method not allowed" }), true;
   await freshAuth();
   if (route === "/login") {
@@ -180,6 +255,18 @@ async function gateRoute(req, res, url, token, session) {
   if (route === "/key") {
     // Per account: the same key in every browser of the account, never stored in one.
     return send(res, 200, createHmac("sha256", storageSecret).update(`storage:${session.username}`).digest()), true;
+  }
+  if (route === "/push/subscribe") {
+    const body = await readJson(req);
+    try {
+      return send(res, 200, { device: await push.subscribe({ endpoint: body.endpoint, label: body.label, kinds: body.kinds }) }), true;
+    } catch (err) {
+      return send(res, err.status ?? 500, { error: err.message }), true;
+    }
+  }
+  if (route === "/push/unsubscribe") {
+    await push.unsubscribe(String((await readJson(req)).endpoint ?? ""));
+    return send(res, 200, { ok: true }), true;
   }
   if (route === "/passkey/register/options" || route === "/passkey/register/verify") {
     const body = await readJson(req);

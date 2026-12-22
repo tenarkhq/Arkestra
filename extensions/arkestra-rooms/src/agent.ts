@@ -85,6 +85,8 @@ export interface TurnInput {
 	readonly shared?: { readonly text: string; readonly version: string };
 	/** The folder this turn works in, when not the project (a Best-of-N attempt's work tree). Local agents only. */
 	readonly cwd?: string;
+	/** The room's own folder outside the project (a template room's documents): the agent may write there too. Local agents only. */
+	readonly folder?: string;
 	/** The model and reasoning effort chosen for this agent in this thread (AR38); unset: the agent's own default. */
 	readonly model?: string;
 	readonly effort?: string;

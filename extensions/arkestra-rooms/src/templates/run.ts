@@ -22,6 +22,20 @@ export type RunEvent =
 
 export type RunOutcome = 'ended' | 'waiting' | 'paused' | 'idle';
 
+/** What a page needs of a template run: the run itself, or the room engine's run seen from a page (RemoteRun). */
+export type RunHandle = Pick<TemplateRun, 'state' | 'busy' | 'paused' | 'on' | 'settled' | 'pause' | 'start' | 'word'>;
+
+/** Why a run stopped, from its state. */
+export function outcomeOf(state: TemplateState, paused: string | undefined): RunOutcome {
+	if (state.ended) {
+		return 'ended';
+	}
+	if (paused) {
+		return 'paused';
+	}
+	return Object.keys(state.waiting).length ? 'waiting' : 'idle';
+}
+
 export class TemplateRun {
 	readonly engine: TemplateEngine;
 	private readonly pending: Record<Role, boolean> = { A: false, B: false };
@@ -59,6 +73,21 @@ export class TemplateRun {
 
 	get paused(): string | undefined {
 		return this.pausedWith;
+	}
+
+	/** Starts the template: its first deliveries. */
+	async start(): Promise<void> {
+		this.engine.start();
+	}
+
+	/** The user's word to the room. */
+	async word(word: TemplateWord): Promise<void> {
+		await templateWord(this, this.room, word);
+	}
+
+	/** The running turns' signal: the room engine finds a turn's room by it. */
+	get signal(): AbortSignal {
+		return this.abort.signal;
 	}
 
 	on(listener: (e: RunEvent) => void): { dispose(): void } {
@@ -109,13 +138,7 @@ export class TemplateRun {
 	}
 
 	private outcome(): RunOutcome {
-		if (this.state.ended) {
-			return 'ended';
-		}
-		if (this.pausedWith) {
-			return 'paused';
-		}
-		return Object.keys(this.state.waiting).length ? 'waiting' : 'idle';
+		return outcomeOf(this.state, this.pausedWith);
 	}
 
 	private emit(e: RunEvent): void {
@@ -160,5 +183,45 @@ export class TemplateRun {
 				}
 			}
 		})();
+	}
+}
+
+/** The user's word to a template room: a plain message, /continue or /approve. */
+export interface TemplateWord {
+	readonly command?: string;
+	/** The message with its @-referenced material. */
+	readonly prompt: string;
+	/** The user's own text: addressing (@Codex) and "is there a message" read it. */
+	readonly raw: string;
+	/** What a bare /continue tells a waiting agent. */
+	readonly continueText: string;
+}
+
+/** Hands the user's word to the template; the page and the room engine both send through here. */
+export async function templateWord(run: TemplateRun, room: Room, word: TemplateWord): Promise<void> {
+	run.unpause();
+	if (word.command === 'continue') {
+		if (run.state.pending) {
+			run.engine.resume();
+		} else if (word.raw.trim()) {
+			room.addUser(word.prompt);
+			await run.engine.user(word.prompt, run.addressed(word.raw));
+		} else {
+			run.state.ended = undefined;
+			for (const role of ['A', 'B'] as Role[]) {
+				if (run.state.waiting[role] === undefined) {
+					continue;
+				}
+				await run.engine.user(word.continueText, [role]);
+			}
+		}
+	} else if (word.command === 'approve') {
+		if (word.raw.trim()) {
+			room.addUser(word.prompt);
+		}
+		run.engine.approvePlan(word.prompt.trim());
+	} else {
+		room.addUser(word.prompt);
+		await run.engine.user(word.prompt, run.addressed(word.raw));
 	}
 }

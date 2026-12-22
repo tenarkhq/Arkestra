@@ -156,6 +156,31 @@ contacted.
 source and applies all of the above. Building from the work copy uses
 VSCodium's `build.sh`; the CI builds for macOS, Windows and Linux come next.
 
+## Running it on a server
+
+Arkestra also runs as a browser app on your own Linux server: VS Code's web
+server with the Arkestra extensions, a room engine that keeps the agents
+working when the page is closed (`docs/engine.md`), and a login gate in front
+(passkey first, password and TOTP as the fallback).
+
+You need a Linux x64 machine with systemd, a domain name pointing at it, and
+podman or docker for the build. On the server, from a checkout of this repo:
+
+```bash
+sudo scripts/install-server.sh --domain arkestra.example.com --caddy --with-clis
+```
+
+- It builds the server (about 20 minutes), creates the `arkestra` account,
+  installs `/opt/arkestra` and the systemd units, and asks for your login name
+  and password once; it then prints the TOTP secret and recovery codes.
+- `--caddy` adds the HTTPS site to Caddy, which gets the certificate itself.
+  Without it, point your own TLS proxy at `127.0.0.1:7850` (WebSockets on).
+- `--with-clis` installs the Claude Code and Codex CLIs for the account. Sign
+  in once: `sudo -u arkestra -i claude` and `sudo -u arkestra -i codex login`.
+- Later, `git pull` and `sudo scripts/install-server.sh --update`: it waits
+  until no room has a turn running and keeps the previous build in
+  `/opt/arkestra/editor.old`.
+
 ## Not decided yet
 
 - The app icon.

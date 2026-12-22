@@ -13,6 +13,8 @@ RuntimeDirectory=arkestra
 RuntimeDirectoryMode=0700
 RuntimeDirectoryPreserve=yes
 WorkingDirectory=~
+# The login record and the key the editor's storage is sealed with belong to the gate alone: the agents run here.
+InaccessiblePaths=-/home/arkestra/.config/arkestra
 Environment=PATH=/home/arkestra/.local/bin:/usr/local/bin:/usr/bin:/bin
 Environment=ARKESTRA_ENGINE_SOCKET=/run/arkestra/engine.sock
 Environment=ARKESTRA_ROOMS_DIR=/home/arkestra/.arkestra-server/data/User/globalStorage/vscode.arkestra-rooms/rooms
