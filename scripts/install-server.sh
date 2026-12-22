@@ -108,6 +108,8 @@ fi
 systemctl stop arkestra.service arkestra-editor.service arkestra-engine.service 2> /dev/null || true
 if [[ -d ${OPT}/editor ]]; then rm -rf ${OPT}/editor.old; mv ${OPT}/editor ${OPT}/editor.old; fi
 mv ${OPT}/editor.new ${OPT}/editor
+# What the server remembers of the previous build's own extensions (their manifests); it reads them again.
+rm -rf ${HOME_DIR}/.arkestra-server/data/CachedProfilesData
 rm -rf ${OPT}/gate; mv ${OPT}/gate.new ${OPT}/gate
 install -m 644 "${ROOT}"/server/systemd/arkestra-engine.service "${ROOT}"/server/systemd/arkestra-editor.service \
   "${ROOT}"/server/systemd/arkestra.service /etc/systemd/system/
