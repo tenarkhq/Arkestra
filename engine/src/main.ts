@@ -52,8 +52,8 @@ async function ask<T>(roomId: string, method: string, params: unknown): Promise<
 		return undefined;
 	}
 	const answer = peer.request<T>(method, params).catch(() => undefined);
-	// A permission waits for the user; the page's other answers come at once, and a page that hangs does not stop the turn.
-	return method === 'hook.permission' ? await answer : await Promise.race([answer, new Promise<undefined>(r => setTimeout(r, 30_000).unref())]);
+	// The page's answers come at once; a page that hangs does not stop the turn.
+	return await Promise.race([answer, new Promise<undefined>(r => setTimeout(r, 30_000).unref())]);
 }
 
 /** One room's saves one after another: two at once would race over the same temporary file. */
@@ -111,12 +111,38 @@ const owners = new Map<string, Map<string, { json: string; registration: { dispo
 
 const roomOfSignal = (signal: AbortSignal) => [...running.entries()].find(([, a]) => a.signal === signal)?.[0]
 	?? [...runs.entries()].find(([, r]) => r.signal === signal)?.[0] ?? '';
-const askPage = async (signal: AbortSignal, agent: string, machine: string, request: PermissionRequest) => {
+/**
+ * The permission questions that wait for the user. Every page gets them, one opened later too, and the first
+ * answer counts: a closed page's extension host lives on for hours and would hold the question where nobody sees it.
+ */
+const questions = new Map<number, { readonly offer: (peer: Peer) => void }>();
+let nextQuestion = 1;
+function askPage(signal: AbortSignal, agent: string, machine: string, request: PermissionRequest): Promise<'allow' | 'deny' | undefined> {
 	const roomId = roomOfSignal(signal);
-	// A question that waits for the user: the gate turns it into a push for the devices that want one.
-	broadcast({ event: 'attention', roomId, kind: 'wait', text: `${agent}: ${request.title}` });
-	return await ask<'allow' | 'deny'>(roomId, 'hook.permission', { agent, machine, request }) ?? undefined;
-};
+	const id = nextQuestion++;
+	return new Promise(resolve => {
+		const settle = (decision: 'allow' | 'deny' | undefined) => {
+			if (questions.delete(id)) {
+				broadcast({ event: 'permission.done', id });
+				resolve(decision);
+			}
+		};
+		const params = { id, roomId, agent, machine, request };
+		const offer = (peer: Peer) => void peer.request<'allow' | 'deny' | null>('hook.permission', params).then(d => settle(d ?? undefined), () => { /* that page is gone; the others can still answer */ });
+		questions.set(id, { offer });
+		signal.addEventListener('abort', () => settle(undefined), { once: true });
+		// A question that waits for the user: the gate turns it into a push for the devices that want one.
+		broadcast({ event: 'attention', roomId, kind: 'wait', text: `${agent}: ${request.title}` });
+		for (const peer of pages) {
+			if (!observers.has(peer)) {
+				offer(peer);
+			}
+		}
+		if (signal.aborted) {
+			settle(undefined);
+		}
+	});
+}
 
 function build(s: AgentSpec): Agent {
 	const machineId = s.machine?.id ?? 'local';
@@ -405,6 +431,8 @@ async function handle(peer: Peer, method: string, p: any): Promise<unknown> {
 	switch (method) {
 		case 'config.set': configure(p.owner, p.agents ?? []); return true;
 		case 'peer.observe': observers.add(peer); return true;
+		// A page that just opened takes the questions already waiting.
+		case 'permission.waiting': for (const q of questions.values()) { q.offer(peer); } return questions.size;
 		case 'rooms.list': {
 			const saved = await store.list();
 			return saved.map(s => rooms.get(s.id)?.state ?? s);

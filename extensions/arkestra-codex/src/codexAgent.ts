@@ -626,7 +626,7 @@ export class CodexAgent implements Agent {
 				: {};
 			const started = await client.request<{ turn: { id: string } }>('turn/start', {
 				threadId, input: [{ type: 'text', text, text_elements: [] }],
-				sandboxPolicy: sandboxPolicy(input.mode === 'plan' ? 'read-only' : this.options.sandbox),
+				sandboxPolicy: sandboxPolicy(input.mode === 'plan' ? 'read-only' : this.options.sandbox, this.options.spawn ? undefined : input.folder),
 				approvalPolicy: ruled ? 'untrusted' : 'never',
 				...override,
 			});
@@ -743,8 +743,10 @@ export class CodexAgent implements Agent {
 }
 
 /** The app-server's per-turn sandbox policy for a sandbox setting. */
-export function sandboxPolicy(sandbox: CodexOptions['sandbox']): { type: 'readOnly' | 'workspaceWrite' | 'dangerFullAccess' } {
-	return { type: sandbox === 'read-only' ? 'readOnly' : sandbox === 'danger-full-access' ? 'dangerFullAccess' : 'workspaceWrite' };
+export function sandboxPolicy(sandbox: CodexOptions['sandbox'], folder?: string): { type: 'readOnly' | 'workspaceWrite' | 'dangerFullAccess'; writableRoots?: string[] } {
+	const type = sandbox === 'read-only' ? 'readOnly' : sandbox === 'danger-full-access' ? 'dangerFullAccess' : 'workspaceWrite';
+	// `folder`: a template room's documents, outside the project the sandbox lets it write.
+	return { type, ...(folder && type === 'workspaceWrite' ? { writableRoots: [folder] } : {}) };
 }
 
 /** A thread token report: what is new since the last one, and how full the context is. */

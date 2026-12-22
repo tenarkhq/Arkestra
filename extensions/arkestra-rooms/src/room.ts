@@ -301,7 +301,7 @@ export class Room {
 			// The step lines of adopted sessions are for the eye: the agents get the answers' words.
 			const messages = this.state.messages.map(m => m.text.includes('<arkestra-step') ? { ...m, text: withoutSteps(m.text) } : m);
 			const transcript = this.forAgent ? [...await this.forAgent(agent, messages)] : [...messages];
-			await agent.turn({ roomId: this.id, transcript, ...(this.state.mode === 'plan' ? { mode: 'plan' as const } : {}), ...(shared ? { shared } : {}), ...(model ? { model } : {}), ...(choice?.effort ? { effort: choice.effort } : {}) }, event => {
+			await agent.turn({ roomId: this.id, transcript, ...(this.state.mode === 'plan' ? { mode: 'plan' as const } : {}), ...(this.state.template?.folder ? { folder: this.state.template.folder } : {}), ...(shared ? { shared } : {}), ...(model ? { model } : {}), ...(choice?.effort ? { effort: choice.effort } : {}) }, event => {
 				if (event.kind === 'line') {
 					lines.push(event.line);
 					return;

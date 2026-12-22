@@ -1501,7 +1501,21 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 		engine.hooks.set('hook.shared', async p => await loaded.get(p.roomId)?.shared?.());
 		engine.hooks.set('hook.forAgent', async p => await loaded.get(p.roomId)?.forAgent?.(agentOf(p.agentId), p.messages) ?? p.messages);
 		engine.hooks.set('hook.afterTurn', async p => { await loaded.get(p.roomId)?.afterTurn?.(agentOf(p.agentId), p.reply); });
-		engine.hooks.set('hook.permission', async p => await permissions.ask(p.agent, p.machine, p.request, new AbortController().signal));
+		// Every page shows a permission question; the first answer counts, and the others let go of theirs.
+		const asked = new Map<number, AbortController>();
+		context.subscriptions.push(new vscode.Disposable(engine.onPermissionDone(id => {
+			asked.get(id)?.abort();
+			asked.delete(id);
+		}).dispose));
+		engine.hooks.set('hook.permission', async p => {
+			if (asked.has(p.id)) {
+				return await new Promise(() => { }); // shown here already
+			}
+			const abort = new AbortController();
+			asked.set(p.id, abort);
+			return await permissions.ask(p.agent, p.machine, p.request, abort.signal);
+		});
+		void engine.request('permission.waiting').catch(() => undefined);
 	}
 	return {
 		registerAgent: agent => new vscode.Disposable(registry.register(agent).dispose),

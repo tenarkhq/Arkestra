@@ -37,7 +37,8 @@ notifications `{ event, ... }`:
   page open); `peer.observe` (a connection that only follows the news, like the gate's push: never asked hooks).
 - The engine asks the page that started a turn, or another open page, through hooks: `hook.shared`,
   `hook.forAgent`, `hook.afterTurn`, `hook.permission`. With no page open a hook gets no answer: the turn goes on
-  without shared memory, and a permission question is not granted.
+  without shared memory. A permission question is different: it goes to every page, one opened later too
+  (`permission.waiting`), the first answer counts (`permission.done` tells the rest), and it waits until then.
 
 ## Steps
 
