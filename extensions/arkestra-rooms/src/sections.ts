@@ -122,8 +122,8 @@ const newestFirst = (a: ThreadSummary, b: ThreadSummary) => b.lastAt.localeCompa
  * Every thread once: archived at the end, pinned under Pinned, the rest in the section the user
  * put it in or under "No section". Newest first everywhere; sections keep the user's order.
  */
-export function layoutThreads(threads: readonly ThreadSummary[], sections: readonly Section[], query = ''): SidebarLayout {
-	const shown = threads.filter(t => matches(t.title, query));
+export function layoutThreads(threads: readonly ThreadSummary[], sections: readonly Section[], query = '', textHit?: (threadId: string) => boolean): SidebarLayout {
+	const shown = threads.filter(t => matches(t.title, query) || !!textHit?.(t.id));
 	const live = shown.filter(t => !t.archived);
 	const filed = new Map<string, string>();
 	for (const s of sections) {

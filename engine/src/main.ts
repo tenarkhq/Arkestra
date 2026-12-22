@@ -18,6 +18,9 @@ import { remoteFiles } from '../../extensions/arkestra-acp/src/host';
 import { remoteSpawn, type Machine } from '../../extensions/arkestra-connections/src/ssh';
 import { decide, fromAcpToolCall, type PermissionRequest } from '../../extensions/arkestra-rooms/src/permissions';
 import { homedir } from 'node:os';
+import { readFileSync, writeFileSync, renameSync } from 'node:fs';
+import { TemplateRun, type RunEvent } from '../../extensions/arkestra-rooms/src/templates/run';
+import { GitTemplateIO } from '../../extensions/arkestra-rooms/src/templates/gitio';
 
 const SOCKET = process.env.ARKESTRA_ENGINE_SOCKET;
 const ROOMS = process.env.ARKESTRA_ROOMS_DIR;
@@ -100,7 +103,8 @@ interface AgentSpec {
 /** Each adapter's agents (its owner name: claude, codex, acp, openai), as sent and as built. */
 const owners = new Map<string, Map<string, { json: string; registration: { dispose(): void }; agent: Agent }>>();
 
-const roomOfSignal = (signal: AbortSignal) => [...running.entries()].find(([, a]) => a.signal === signal)?.[0] ?? '';
+const roomOfSignal = (signal: AbortSignal) => [...running.entries()].find(([, a]) => a.signal === signal)?.[0]
+	?? [...runs.entries()].find(([, r]) => r.signal === signal)?.[0] ?? '';
 const askPage = async (signal: AbortSignal, agent: string, machine: string, request: PermissionRequest) =>
 	await ask<'allow' | 'deny'>(roomOfSignal(signal), 'hook.permission', { agent, machine, request }) ?? undefined;
 
@@ -149,8 +153,37 @@ function build(s: AgentSpec): Agent {
 	}
 }
 
+/**
+ * The adapters' lists, kept on disk so the agents are there when no page is open (a template room going on, a
+ * restart). Keys stay in the editor: a spec is kept without its key and environment, and a page that opens sends
+ * the whole list again.
+ */
+const AGENTS_FILE = path.join(ROOMS!, '..', 'engine-agents.json');
+function keepAgents(): void {
+	const lists: Record<string, AgentSpec[]> = {};
+	for (const [name, mine] of owners) {
+		lists[name] = [...mine.values()].map(b => JSON.parse(b.json) as AgentSpec).filter(s => !s.apiKey).map(({ env: _e, ...rest }) => rest);
+	}
+	try {
+		writeFileSync(`${AGENTS_FILE}.tmp`, JSON.stringify(lists), { mode: 0o600 });
+		renameSync(`${AGENTS_FILE}.tmp`, AGENTS_FILE);
+	} catch (e) {
+		console.error(`arkestra-engine: keeping the agents: ${(e as Error).message}`);
+	}
+}
+function restoreAgents(): void {
+	try {
+		const lists = JSON.parse(readFileSync(AGENTS_FILE, 'utf8')) as Record<string, AgentSpec[]>;
+		for (const [name, specs] of Object.entries(lists)) {
+			configure(name, specs, false);
+		}
+	} catch {
+		// none kept yet
+	}
+}
+
 /** An adapter's whole list: changed agents are built again, the ones it no longer sends go. */
-function configure(owner: string, specs: AgentSpec[]): void {
+function configure(owner: string, specs: AgentSpec[], save = true): void {
 	const mine = owners.get(owner) ?? new Map();
 	owners.set(owner, mine);
 	const keep = new Set(specs.map(s => s.id));
@@ -179,6 +212,41 @@ function configure(owner: string, specs: AgentSpec[]): void {
 			mine.delete(spec.id);
 		}
 	}
+	if (save) {
+		keepAgents();
+	}
+}
+
+// ---- template rooms (review, coding, audit): the run is here, so it goes on when its page is closed
+
+const runs = new Map<string, TemplateRun>();
+const status = (run: TemplateRun | undefined) => ({ busy: !!run?.busy, ...(run?.paused ? { paused: run.paused } : {}) });
+async function runOf(id: string, peer: Peer | undefined): Promise<TemplateRun> {
+	const room = await roomOf(id);
+	const state = room.state.template;
+	if (!state) {
+		throw new Error(`not a template room: ${id}`);
+	}
+	if (peer) {
+		owner.set(id, peer);
+	}
+	let run = runs.get(id);
+	if (!run) {
+		const io = new GitTemplateIO(() => state.code ? { repo: state.code.repo, base: state.code.base, dirs: state.code.dirs, branches: state.code.branches, coordinator: state.code.coordinator } : undefined);
+		const created: TemplateRun = new TemplateRun(room, state, io, (_role, agentId, event) => broadcast({ event: 'turn', roomId: id, agentId, turn: event }));
+		created.on((e: RunEvent) => {
+			// A turn's start comes before the run counts it as working.
+			broadcast({ event: 'template', roomId: id, run: e, ...status(created), ...(e.kind === 'start' ? { busy: true } : {}) });
+			if (e.kind === 'start') {
+				broadcast({ event: 'running', roomId: id, running: true });
+			} else if (e.kind === 'settled') {
+				broadcast({ event: 'running', roomId: id, running: false });
+			}
+		});
+		runs.set(id, created);
+		run = created;
+	}
+	return run;
 }
 
 // ---- the methods a page calls
@@ -206,8 +274,13 @@ async function turn<T>(roomId: string, peer: Peer, run: (room: Room, signal: Abo
 /** The fields a page may change itself; the messages are the engine's (they change through post, say, ...). */
 function update(room: Room, from: RoomState): void {
 	const { messages: _m, id: _i, roster: _r, ...rest } = from;
+	// A template's state is the engine's once it has one: its run holds that object and changes it.
+	const owned = !!room.state.template;
+	if (owned) {
+		delete (rest as Partial<RoomState>).template;
+	}
 	for (const key of Object.keys(room.state) as (keyof RoomState)[]) {
-		if (key !== 'messages' && key !== 'id' && key !== 'roster' && !(key in rest)) {
+		if (key !== 'messages' && key !== 'id' && key !== 'roster' && !(owned && key === 'template') && !(key in rest)) {
 			delete (room.state as any)[key];
 		}
 	}
@@ -222,7 +295,11 @@ async function handle(peer: Peer, method: string, p: any): Promise<unknown> {
 			const saved = await store.list();
 			return saved.map(s => rooms.get(s.id)?.state ?? s);
 		}
-		case 'rooms.running': return [...running.keys()];
+		case 'rooms.running': return [...new Set([...running.keys(), ...[...runs].filter(([, r]) => r.busy).map(([id]) => id)])];
+		case 'template.start': { const run = await runOf(p.id, peer); await run.start(); return status(run); }
+		case 'template.word': { const run = await runOf(p.id, peer); await run.word(p.word); return status(run); }
+		case 'template.pause': runs.get(p.id)?.pause(p.reason); return status(runs.get(p.id));
+		case 'template.status': return status(runs.get(p.id));
 		case 'room.get': return (await roomOf(p.id).catch(() => undefined))?.state ?? null;
 		case 'room.create': {
 			const room = rooms.get(p.state.id) ?? track(new Room(p.state, registry));
@@ -231,7 +308,7 @@ async function handle(peer: Peer, method: string, p: any): Promise<unknown> {
 			broadcast({ event: 'room', state: room.state });
 			return room.state;
 		}
-		case 'room.delete': rooms.delete(p.id); await store.remove(p.id); broadcast({ event: 'removed', roomId: p.id }); return true;
+		case 'room.delete': runs.get(p.id)?.pause('deleted'); runs.delete(p.id); rooms.delete(p.id); await store.remove(p.id); broadcast({ event: 'removed', roomId: p.id }); return true;
 		case 'room.update': {
 			const known = rooms.get(p.state.id) ?? await roomOf(p.state.id).catch(() => undefined);
 			if (known) {
@@ -270,6 +347,7 @@ server.listen(SOCKET, () => {
 	chmodSync(SOCKET, 0o600);
 	console.log(`arkestra-engine: ${SOCKET}, rooms in ${ROOMS}`);
 });
-const stop = () => { for (const a of running.values()) { a.abort(); } server.close(); process.exit(0); };
+restoreAgents();
+const stop = () => { for (const a of running.values()) { a.abort(); } for (const r of runs.values()) { r.pause('the engine stopped'); } server.close(); process.exit(0); };
 process.on('SIGTERM', stop);
 process.on('SIGINT', stop);

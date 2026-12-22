@@ -66,6 +66,8 @@ export interface SidebarSource {
 	adoptSession(agentId: string, session: ListedSession): Promise<string | undefined>;
 	/** By `<agentId>\n<sessionId>`: the room of the thread a session was continued in. */
 	continuedSessions(): Promise<ReadonlyMap<string, string>>;
+	/** The threads whose messages hold every word of the query. */
+	textHits?(query: string): Promise<ReadonlySet<string>>;
 	/** Threads, boards or pins changed. */
 	readonly onDidChange: vscode.Event<void>;
 }
@@ -241,7 +243,9 @@ export class SidebarView implements vscode.WebviewViewProvider, vscode.Disposabl
 		}
 		const q = this.query;
 		const selected = this.selected();
-		const layout = layoutThreads(threads, sections, q);
+		const hits = q.trim() ? await this.source.textHits?.(q) : undefined;
+		const textHit = hits ? (id: string) => hits.has(id) : undefined;
+		const layout = layoutThreads(threads, sections, q, textHit);
 		const now = Date.now();
 		const language = vscode.env.language;
 		const when = (iso: string) => relativeTime(iso, now, language);
@@ -250,7 +254,7 @@ export class SidebarView implements vscode.WebviewViewProvider, vscode.Disposabl
 			const sessions = this.listings.get(a.id);
 			return sessions ? [{ agentId: a.id, sessions }] : [];
 		});
-		const groups = agentGroups({ threads: layout.unsectioned, all: threads, listings, query: q, now, busy: id => this.source.busy(id), label: groupName });
+		const groups = agentGroups({ threads: layout.unsectioned, all: threads, listings, query: q, now, busy: id => this.source.busy(id), label: groupName, textHit });
 		const several = rowMachines(groups) > 1;
 		// Who started whom: each row's sessions and its starter, so started threads nest under it.
 		const started = starters(listings, this.hosts());

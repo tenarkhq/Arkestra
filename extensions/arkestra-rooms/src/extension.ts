@@ -11,7 +11,7 @@ import { AgentRegistry, type Agent, type CloudSession, type CloudSessions, type 
 import { AgentNotReadyError, Room, RoomOpener, followSessionName, importedRoomState, newRoomState, type Message, type RoomState } from './room';
 import { agentKind, cleanSessionMessages, continueOn, elsewhere, healAdopted, homeOf, isForeign, placeLocalSessions, type ListedSession } from './sessionHome';
 import { RoomStore } from './store';
-import { EngineClient, EngineStore, RemoteRoom } from './remoteRoom';
+import { EngineClient, EngineStore, RemoteRoom, RemoteRun, UnreachableStore } from './remoteRoom';
 import { SessionFollow } from './sessionFollow';
 import { laneAgent, laneEntries, type LaneEntry } from './lanes';
 import { copyFile, mkdir, readFile, stat } from 'node:fs/promises';
@@ -34,7 +34,8 @@ import { ArtifactGallery } from './artifactsUi';
 import { SidebarView, machineNames } from './sidebarView';
 import { contextPercent, ringSvg, statusText, tightestLimit, usageLine, formatTokens } from './usage';
 import { GitTemplateIO, createWorkTrees } from './templates/gitio';
-import { TemplateRun } from './templates/run';
+import { TemplateRun, type RunHandle } from './templates/run';
+import { matches } from './sections';
 import type { Role } from './templates/signals';
 import type { CodeState, ReviewState, TemplateState } from './templates/types';
 import { ROOM_ID_KEY, ROOM_SCHEME, historyTurns, projectName, roomIdFromHistory, roomIdFromSessionPath, summarize, titleFrom, type ProjectThreads, type ThreadSummary } from './threads';
@@ -87,7 +88,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 	if (engineSocket && !engine) {
 		void vscode.window.showErrorMessage(vscode.l10n.t('The room engine is not running; the rooms are not available.'));
 	}
-	const store: Pick<RoomStore, 'save' | 'load' | 'remove' | 'list'> = engine ? new EngineStore(engine) : new RoomStore(path.join(context.globalStorageUri.fsPath, 'rooms'));
+	const store: Pick<RoomStore, 'save' | 'load' | 'remove' | 'list'> = engine ? new EngineStore(engine) : engineSocket ? new UnreachableStore() : new RoomStore(path.join(context.globalStorageUri.fsPath, 'rooms'));
 	const makeRoom = (state: RoomState): Room => engine ? new RemoteRoom(state, registry, engine) : new Room(state, registry);
 	// One Room object per room: a running round and a mid-run invite must share it.
 	const loaded = new Map<string, Room>();
@@ -493,13 +494,20 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 	context.subscriptions.push(changesUi, currentChanged.event(() => changesUi?.refresh()));
 
 	// ---- Template rooms (review, coding, audit) ----------------------------------------
-	const runs = new Map<string, TemplateRun>();
-	const ensureRun = (room: Room): TemplateRun | undefined => {
+	const runs = new Map<string, RunHandle>();
+	const ensureRun = (room: Room): RunHandle | undefined => {
 		const state = room.state.template;
 		if (!state) {
 			return undefined;
 		}
 		let run = runs.get(room.id);
+		if (!run && engine) {
+			// The run is the engine's; the turns' activity comes with its turn events (engine.onTurn).
+			const remote = new RemoteRun(room, engine);
+			void remote.refresh().catch(() => undefined);
+			run = remote;
+			runs.set(room.id, run);
+		}
 		if (!run) {
 			const io = new GitTemplateIO(() => state.code ? { repo: state.code.repo, base: state.code.base, dirs: state.code.dirs, branches: state.code.branches, coordinator: state.code.coordinator } : undefined);
 			run = new TemplateRun(room, state, io, (_role, agentId, event) => {
@@ -519,7 +527,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 	};
 
 	/** Streams a template room into a chat response until nobody works; `pauseOnCancel`: the stop button pauses the room. */
-	const streamRun = async (run: TemplateRun, stream: vscode.ChatResponseStream, token: vscode.CancellationToken, pauseOnCancel: boolean) => {
+	const streamRun = async (run: RunHandle, stream: vscode.ChatResponseStream, token: vscode.CancellationToken, pauseOnCancel: boolean) => {
 		const quote = (text: string) => text.replace(/\n/g, '\n> ');
 		const sub = run.on(e => {
 			switch (e.kind) {
@@ -572,31 +580,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 	/** `prompt`: the message with its @-referenced material; addressing reads the user's own text. */
 	const templateTurn = async (room: Room, request: RoomRequest, prompt: string, stream: vscode.ChatResponseStream, token: vscode.CancellationToken) => {
 		const run = ensureRun(room)!;
-		run.unpause();
-		if (request.command === 'continue') {
-			if (run.state.pending) {
-				run.engine.resume();
-			} else if (request.prompt.trim()) {
-				room.addUser(prompt);
-				await run.engine.user(prompt, run.addressed(request.prompt));
-			} else {
-				run.state.ended = undefined;
-				for (const role of ['A', 'B'] as Role[]) {
-					if (run.state.waiting[role] === undefined) {
-						continue;
-					}
-					await run.engine.user(vscode.l10n.t('Continue.'), [role]);
-				}
-			}
-		} else if (request.command === 'approve') {
-			if (request.prompt.trim()) {
-				room.addUser(prompt);
-			}
-			run.engine.approvePlan(prompt.trim());
-		} else {
-			room.addUser(prompt);
-			await run.engine.user(prompt, run.addressed(request.prompt));
-		}
+		await run.word({ command: request.command, prompt, raw: request.prompt, continueText: vscode.l10n.t('Continue.') });
 		await streamRun(run, stream, token, true);
 	};
 
@@ -1127,7 +1111,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 			const history = historyTurns(room?.messages ?? []).map(turn => turn.kind === 'request'
 				? new RequestTurn(turn.prompt, undefined, [], ROOM_SCHEME, [])
 				: new vscode.ChatResponseTurn2([new vscode.ChatResponseMarkdownPart(turn.markdown)], { metadata: room ? { [ROOM_ID_KEY]: room.id } : {} }, ROOM_SCHEME));
-			const run = room && runs.get(room.id);
+			// A template room's run: in the engine it may be working although this page never opened the room.
+			const run = room?.state.template ? ensureRun(room) : undefined;
+			if (run instanceof RemoteRun) {
+				await run.refresh().catch(() => undefined);
+			}
 			return {
 				...(room ? { title: room.state.title } : {}),
 				history,
@@ -1270,7 +1258,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 		};
 		room.state.template = state;
 		await store.save(room.state);
-		ensureRun(room)!.engine.start();
+		await ensureRun(room)!.start();
 		refreshThreads();
 		await threads.open(room.id);
 	};
@@ -1293,6 +1281,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 			machineSessions: () => sessionAgents().map(a => ({ id: a.id, name: a.name, sessions: (fresh?: boolean) => listedSessions(a, fresh) })),
 			adoptSession: (agentId, session) => adoptSession(agentId, session, false),
 			refreshSessions: () => sessionLists.clear(),
+			textHits: async query => new Set((await store.list()).map(s => loaded.get(s.id)?.state ?? s)
+				.filter(s => s.messages.some(m => m.text && matches(m.text, query))).map(s => s.id)),
 			continuedSessions: async () => new Map((await store.list()).flatMap(s => Object.entries((loaded.get(s.id)?.state ?? s).adopted ?? {}).map(([agentId, a]) => [`${agentId}\n${a.session}`, s.id] as const))),
 			onDidChange: changedThreads.event,
 		}),
@@ -1405,6 +1395,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 				await vscode.window.tabGroups.close(tabs);
 			}
 			threads.close(room.id);
+			(runs.get(room.id) as { dispose?(): void } | undefined)?.dispose?.();
 			runs.delete(room.id);
 			loaded.delete(room.id);
 			follow.detach(room.id);
@@ -1477,10 +1468,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 			return;
 		}
 		if (room.state.template) {
-			const run = ensureRun(room)!;
-			run.unpause();
-			room.addUser(text);
-			await run.engine.user(text, run.addressed(text));
+			await ensureRun(room)!.word({ prompt: text, raw: text, continueText: vscode.l10n.t('Continue.') });
 			return;
 		}
 		if (!room.roster.length) {

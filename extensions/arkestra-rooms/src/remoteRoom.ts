@@ -7,6 +7,11 @@ import { connect } from 'node:net';
 import { Room, type RoomState, type TurnSink } from './room';
 import type { Agent, AgentEvent, AgentRegistry } from './agent';
 import { Peer, type Notice } from './engineWire';
+import { outcomeOf, type RunEvent, type RunHandle, type RunOutcome, type TemplateWord } from './templates/run';
+import type { TemplateState } from './templates/types';
+
+/** A template run's news from the engine: the event, and whether the run still works or is paused after it. */
+export interface RunNotice { readonly roomId: string; readonly run: RunEvent; readonly busy: boolean; readonly paused?: string }
 
 type Hook = (params: any) => Promise<unknown>;
 
@@ -14,6 +19,7 @@ export class EngineClient {
 	private readonly roomListeners = new Set<(state: RoomState) => void>();
 	private readonly turnListeners = new Set<(roomId: string, agentId: string, event: AgentEvent | { kind: 'start' } | { kind: 'end' }) => void>();
 	private readonly runningListeners = new Set<(roomId: string, running: boolean) => void>();
+	private readonly runListeners = new Set<(notice: RunNotice) => void>();
 	readonly hooks = new Map<string, Hook>();
 	private constructor(readonly peer: Peer) { }
 
@@ -53,6 +59,11 @@ export class EngineClient {
 		return { dispose: () => this.runningListeners.delete(listener) };
 	}
 
+	onRun(listener: (notice: RunNotice) => void): { dispose(): void } {
+		this.runListeners.add(listener);
+		return { dispose: () => this.runListeners.delete(listener) };
+	}
+
 	private notice(notice: Notice): void {
 		if (notice.event === 'room') {
 			this.roomListeners.forEach(l => l(notice.state as RoomState));
@@ -60,6 +71,8 @@ export class EngineClient {
 			this.turnListeners.forEach(l => l(notice.roomId as string, notice.agentId as string, notice.turn as AgentEvent));
 		} else if (notice.event === 'running') {
 			this.runningListeners.forEach(l => l(notice.roomId as string, notice.running as boolean));
+		} else if (notice.event === 'template') {
+			this.runListeners.forEach(l => l(notice as unknown as RunNotice));
 		}
 	}
 }
@@ -175,3 +188,109 @@ export class EngineStore {
 		return await this.engine.request<RoomState[]>('rooms.list');
 	}
 }
+
+/**
+ * The store of a page whose room engine is configured but not reachable. The engine's rooms folder is not
+ * written from here, so a page never becomes a second writer beside the engine: nothing is listed, and saving fails.
+ */
+export class UnreachableStore {
+	async save(): Promise<void> {
+		throw new Error('the room engine is not reachable');
+	}
+
+	async load(): Promise<RoomState | undefined> {
+		return undefined;
+	}
+
+	async remove(): Promise<void> {
+		throw new Error('the room engine is not reachable');
+	}
+
+	async list(): Promise<RoomState[]> {
+		return [];
+	}
+}
+
+/**
+ * A template room's run as a page sees it: the run itself is in the room engine, so it goes on when the page
+ * is closed; the page sends the user's words and follows the run's events.
+ */
+export class RemoteRun implements RunHandle {
+	private readonly listeners = new Set<(e: RunEvent) => void>();
+	private working = false;
+	private pausedWith: string | undefined;
+	private readonly sub: { dispose(): void };
+
+	constructor(private readonly room: Room, private readonly engine: EngineClient) {
+		this.sub = engine.onRun(n => {
+			if (n.roomId !== room.id) {
+				return;
+			}
+			this.working = n.busy;
+			this.pausedWith = n.paused;
+			for (const listener of [...this.listeners]) {
+				listener(n.run);
+			}
+		});
+	}
+
+	get state(): TemplateState {
+		return this.room.state.template!;
+	}
+
+	get busy(): boolean {
+		return this.working;
+	}
+
+	get paused(): string | undefined {
+		return this.pausedWith;
+	}
+
+	on(listener: (e: RunEvent) => void): { dispose(): void } {
+		this.listeners.add(listener);
+		return { dispose: () => { this.listeners.delete(listener); } };
+	}
+
+	settled(): Promise<RunOutcome> {
+		if (!this.working) {
+			return Promise.resolve(outcomeOf(this.state, this.pausedWith));
+		}
+		return new Promise(resolve => {
+			const sub = this.on(e => {
+				if (e.kind === 'settled') {
+					sub.dispose();
+					resolve(outcomeOf(this.state, this.pausedWith));
+				}
+			});
+		});
+	}
+
+	pause(reason: string): void {
+		void this.engine.request('template.pause', { id: this.room.id, reason }).catch(() => undefined);
+	}
+
+	async start(): Promise<void> {
+		this.take(await this.engine.request<RunStatus>('template.start', { id: this.room.id }));
+	}
+
+	async word(word: TemplateWord): Promise<void> {
+		this.take(await this.engine.request<RunStatus>('template.word', { id: this.room.id, word }));
+	}
+
+	/** Where the run is now, as the page opens a room. */
+	async refresh(): Promise<void> {
+		this.take(await this.engine.request<RunStatus>('template.status', { id: this.room.id }));
+	}
+
+	dispose(): void {
+		this.sub.dispose();
+	}
+
+	private take(status: RunStatus): void {
+		this.working = status.busy;
+		this.pausedWith = status.paused;
+	}
+}
+
+/** A run's answer to the page's request: whether it works, and why it is paused. */
+export interface RunStatus { readonly busy: boolean; readonly paused?: string }

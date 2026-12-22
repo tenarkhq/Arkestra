@@ -113,6 +113,8 @@ export function agentGroups(input: {
 	readonly busy: (threadId: string) => boolean;
 	readonly label?: (groupId: string) => string;
 	readonly days?: number;
+	/** Threads whose messages match the query (the title is matched here). */
+	readonly textHit?: (threadId: string) => boolean;
 }): AgentGroup[] {
 	const sessions = uniqueSessions(input.listings);
 	const listed = new Map(sessions.map(e => [sameSession(e.agentId, e.session.id), e.session]));
@@ -121,7 +123,7 @@ export function agentGroups(input: {
 	const fresh = (iso: string) => input.now - time(iso) < RUNNING_MS;
 	const items: { group: string; item: GroupItem }[] = [];
 	for (const t of input.threads) {
-		if (!matches(t.title, input.query)) {
+		if (!matches(t.title, input.query) && !input.textHit?.(t.id)) {
 			continue;
 		}
 		const own = (t.adopted ?? []).map(a => listed.get(sameSession(a.agent, a.session))).filter((s): s is ListedSession => !!s);
