@@ -123,7 +123,9 @@ export class SidebarView implements vscode.WebviewViewProvider, vscode.Disposabl
 	resolveWebviewView(view: vscode.WebviewView): void {
 		this.view = view;
 		view.webview.options = { enableScripts: true, localResourceRoots: [FONT_ROOT] };
-		view.webview.html = sidebarHtml(randomBytes(16).toString('base64'), strings(), pageFonts(view.webview), { mark: this.mark, version: String(this.context.extension.packageJSON.version ?? '') });
+		view.webview.html = sidebarHtml(randomBytes(16).toString('base64'), strings(), pageFonts(view.webview), { mark: this.mark, version: String(this.context.extension.packageJSON.version ?? '') },
+			// A stock editor has its own way to the extensions; Arkestra's editor hides it.
+			!Array.isArray(this.context.extension.packageJSON.enabledApiProposals));
 		view.onDidDispose(() => { if (this.view === view) { this.view = undefined; this.watch(false); } }, undefined, this.disposables);
 		view.onDidChangeVisibility(() => {
 			this.watch(view.visible);

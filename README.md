@@ -186,6 +186,21 @@ sudo scripts/install-server.sh --domain arkestra.example.com --caddy --with-clis
   until no room has a turn running and keeps the previous build in
   `/opt/arkestra/editor.old`.
 
+## As a plugin for VS Code and Cursor
+
+`plugin/` packs the same extensions into one plugin for a stock editor, with the room
+engine as a background process beside it. No code is copied there: only the packer, the
+seam between the bundled extensions and the store page.
+
+```bash
+cd plugin && npm ci
+node build.mjs --store marketplace   # VS Code
+node build.mjs --store openvsx       # Cursor and other editors on Open VSX
+```
+
+The packages land in `build/`. They differ in one thing: Cursor lets no extension into its
+right-hand bar, so there the thread's details stand under Arkestra's own bar.
+
 ## Not decided yet
 
 - The app icon.

@@ -1,0 +1,20 @@
+{
+  "name": "arkestra",
+  "displayName": "Arkestra: rooms for Claude, Codex and other agents",
+  "description": "Let Claude Code, Codex and other AI agents work together in one thread: parallel coding rooms, code audits, brief checks, SSH machines with uploads, GitHub boards.",
+  "publisher": "arkestra",
+  "license": "MIT",
+  "icon": "icon.png",
+  "galleryBanner": { "color": "#111723", "theme": "dark" },
+  "engines": { "vscode": "^1.110.0" },
+  "categories": ["AI", "Machine Learning", "SCM Providers", "Themes", "Other"],
+  "keywords": ["claude", "codex", "agents", "multi-agent", "code review", "audit", "acp", "ssh"],
+  "repository": { "type": "git", "url": "https://github.com/tenarkhq/Arkestra.git" },
+  "homepage": "https://github.com/tenarkhq/Arkestra",
+  "bugs": { "url": "https://github.com/tenarkhq/Arkestra/issues" },
+  "extensionKind": ["workspace"],
+  "capabilities": {
+    "virtualWorkspaces": false,
+    "untrustedWorkspaces": { "supported": false, "description": "Arkestra runs agents that read and change the workspace's files." }
+  }
+}

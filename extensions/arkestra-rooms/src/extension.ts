@@ -84,6 +84,9 @@ const PLAN_EXECUTE = 'Hajtsátok végre a jóváhagyott tervet, lépésenként, 
 
 export async function activate(context: vscode.ExtensionContext): Promise<ArkestraRoomsApi> {
 	const registry = new AgentRegistry();
+	// VS Code's own chat with Arkestra's threads in it needs APIs only a built-in extension gets. The plugin for a stock
+	// editor (plugin/) declares none of them: its threads live in Arkestra's own pages alone.
+	const nativeChat = Array.isArray(context.extension.packageJSON.enabledApiProposals);
 	// The browser edition's server runs one room engine for every page (docs/engine.md); without it, as on
 	// the desktop, the rooms live in this extension host.
 	const engineSocket = process.env.ARKESTRA_ENGINE_SOCKET;
@@ -869,9 +872,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 		vscode.commands.registerCommand('arkestra.rooms.roster', async () => [...(await currentRoom())?.roster ?? []]),
 	);
 
-	const participant = vscode.chat.createChatParticipant('arkestra.room', handler);
-	participant.iconPath = new vscode.ThemeIcon('organization');
-	participant.participantVariableProvider = references.completionProvider();
+	const chatParticipant = (id: string): vscode.ChatParticipant => {
+		const participant = vscode.chat.createChatParticipant(id, handler);
+		participant.iconPath = new vscode.ThemeIcon('organization');
+		participant.participantVariableProvider = references.completionProvider();
+		return participant;
+	};
+	if (nativeChat) {
+		context.subscriptions.push(chatParticipant('arkestra.room'));
+	}
 
 	// Threads open in Arkestra's own panel; the right panel follows the one used last.
 	const threads = new ThreadViews(context, {
@@ -989,9 +998,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 
 	// ---- Threads as native chat sessions: history, session list, the left column ----------
 	const sessionUri = (roomId: string) => vscode.Uri.from({ scheme: ROOM_SCHEME, path: `/room/${roomId}` });
-	const sessionParticipant = vscode.chat.createChatParticipant(ROOM_SCHEME, handler);
-	sessionParticipant.iconPath = new vscode.ThemeIcon('organization');
-	sessionParticipant.participantVariableProvider = references.completionProvider();
 	// ChatRequestTurn's constructor is internal in the typings; the runtime class takes these arguments.
 	const RequestTurn = vscode.ChatRequestTurn as unknown as new (prompt: string, command: string | undefined, references: [], participant: string, toolReferences: []) => vscode.ChatRequestTurn;
 
@@ -1102,7 +1108,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 		return rowState({ running: running || seen.running, ...(seen.cloud ? { cloud: seen.cloud } : {}) });
 	};
 
-	const controller = vscode.chat.createChatSessionItemController(ROOM_SCHEME, async () => {
+	const controller = !nativeChat ? undefined : vscode.chat.createChatSessionItemController(ROOM_SCHEME, async () => {
+		if (!controller) {
+			return;
+		}
 		const threads = await allThreads();
 		controller.items.replace(threads.map(t => {
 			const item = controller.createChatSessionItem(sessionUri(t.id), t.title);
@@ -1115,10 +1124,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 			return item;
 		}));
 	});
-	controller.newChatSessionItemHandler = async context => {
-		const room = await createRoom(titleFrom(context.request.prompt, vscode.l10n.t('Room')));
-		return controller.createChatSessionItem(sessionUri(room.id), room.state.title);
-	};
+	if (controller) {
+		controller.newChatSessionItemHandler = async context => {
+			const room = await createRoom(titleFrom(context.request.prompt, vscode.l10n.t('Room')));
+			return controller.createChatSessionItem(sessionUri(room.id), room.state.title);
+		};
+	}
 
 	const contentProvider: vscode.ChatSessionContentProvider = {
 		provideChatSessionContent: async (resource): Promise<vscode.ChatSession> => {
@@ -1211,7 +1222,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 		clearTimeout(refreshTimer);
 		refreshTimer = setTimeout(() => {
 			changedThreads.fire();
-			void controller.refreshHandler(new vscode.CancellationTokenSource().token);
+			void controller?.refreshHandler(new vscode.CancellationTokenSource().token);
 			gallery.refresh();
 		}, 300);
 	};
@@ -1272,11 +1283,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 	} : undefined);
 	context.subscriptions.push(templatePage);
 
+	if (controller) {
+		const sessionParticipant = chatParticipant(ROOM_SCHEME);
+		context.subscriptions.push(sessionParticipant, controller, vscode.chat.registerChatSessionContentProvider(ROOM_SCHEME, contentProvider, sessionParticipant));
+	}
 	context.subscriptions.push(
-		sessionParticipant,
-		controller,
 		changedThreads,
-		vscode.chat.registerChatSessionContentProvider(ROOM_SCHEME, contentProvider, sessionParticipant),
 		new SidebarView(context, {
 			threads: allThreads,
 			busy,
@@ -1441,7 +1453,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 	);
 
 	context.subscriptions.push(
-		participant,
 		// The new-chat page: who works in the thread, then its first message.
 		vscode.commands.registerCommand('arkestra.rooms.new', () => threads.openNew()),
 		vscode.commands.registerCommand('arkestra.rooms.invite', async (roomId?: unknown) => {
