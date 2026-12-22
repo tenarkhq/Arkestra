@@ -13,7 +13,7 @@ export interface TemplatePageStrings {
 	readonly coding: string; readonly codingSub: string; readonly audit: string; readonly auditSub: string; readonly review: string; readonly reviewSub: string;
 	readonly task: string; readonly taskHint: string; readonly focus: string; readonly focusHint: string; readonly check: string; readonly checkHint: string;
 	readonly source: string; readonly sourceHint: string;
-	readonly repo: string; readonly repoHint: string; readonly branch: string;
+	readonly repo: string; readonly repoHint: string; readonly repoOther: string; readonly repoNone: string; readonly branch: string;
 	readonly agents: string; readonly swap: string;
 	readonly coordinates: string; readonly works: string; readonly leads: string; readonly audits: string; readonly standsBy: string; readonly reviews: string; readonly fixes: string;
 	readonly plan: string; readonly planNone: string; readonly planApprove: string;
@@ -88,6 +88,7 @@ section { display: flex; flex-direction: column; gap: 10px; }
 .tabs button[aria-selected=true] { background: color-mix(in srgb, var(--fg) 5%, transparent); border-bottom-color: var(--accent); } .tabs button[aria-selected=true] b { color: var(--accent); }
 .cols { display: flex; } .left { flex: 1; min-width: 0; padding: 18px; display: flex; flex-direction: column; gap: 14px; border-right: 1px solid var(--line); } .right { width: 390px; flex: none; padding: 18px; display: flex; flex-direction: column; gap: 14px; }
 .f { display: flex; flex-direction: column; gap: 7px; min-width: 0; } .two { display: flex; gap: 12px; } .two > :first-child { flex: 1; } .two > :last-child { width: 130px; }
+#ws { width: 100%; background: var(--deep); border: 1px solid var(--line); border-radius: 9px; padding: 0 10px; height: 36px; outline: none; color-scheme: light dark; } #ws:focus { border-color: var(--vscode-focusBorder); }
 input, textarea { width: 100%; background: var(--deep); border: 1px solid var(--line); border-radius: 9px; padding: 0 12px; height: 36px; outline: none; color-scheme: light dark; }
 textarea { height: 148px; resize: vertical; padding: 11px 14px; font-size: 14px; line-height: 1.5; border-radius: 10px; display: block; }
 input:focus, textarea:focus { border-color: var(--vscode-focusBorder); } ::placeholder { color: var(--mute); opacity: .8; }
@@ -119,8 +120,7 @@ ${data.agents.length < 2 ? `<p class="none">${esc(t.needTwo)}</p>` : `<form clas
 <div class="cols"><div class="left">
 <label class="f" data-err="brief focus reviewPrompt"><span class="l" id="taskl"></span><textarea id="task" spellcheck="false"></textarea><span class="e"></span></label>
 <label class="f" data-for="review" data-err="reviewSource"><span class="l">${esc(t.source)}</span><input data-in="reviewSource" placeholder="${esc(t.sourceHint)}" autocomplete="off" spellcheck="false"><span class="e"></span></label>
-<div class="two" data-for="coding audit"><label class="f" data-err="repo noRepo"><span class="l">${esc(t.repo)}</span><input data-in="repo" list="repos" placeholder="${esc(t.repoHint)}" autocomplete="off" spellcheck="false"><span class="e"></span></label><label class="f" data-err="base"><span class="l">${esc(t.branch)}</span><input data-in="base" autocomplete="off" spellcheck="false"><span class="e"></span></label></div>
-<datalist id="repos">${data.repos.map(r => `<option value="${esc(r)}"></option>`).join('')}</datalist>
+<div class="two"><div class="f" data-err="repo noRepo workspace"><label class="l" for="ws">${esc(t.repo)}</label><select id="ws"></select><input data-in="repo" id="wsother" placeholder="${esc(t.repoHint)}" aria-label="${esc(t.repoHint)}" autocomplete="off" autocapitalize="none" spellcheck="false"><span class="e"></span></div><label class="f" data-for="coding audit" data-err="base"><span class="l">${esc(t.branch)}</span><input data-in="base" autocomplete="off" spellcheck="false"><span class="e"></span></label></div>
 <div class="f" data-err="first second"><span class="l">${esc(t.agents)}</span><div class="ags">${agent('first')}<button type="button" class="sw" id="swap" title="${esc(t.swap)}" aria-label="${esc(t.swap)}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 5.5h9.5M10 3l2.5 2.5L10 8M13 10.5H3.5M6 8l-2.5 2.5L6 13"/></svg></button>${agent('second')}</div><span class="e"></span></div>
 </div><div class="right">
 ${segment('plan', t.plan, 'coding', [['none', t.planNone], ['approve', t.planApprove]])}
@@ -164,7 +164,7 @@ if (form) {
 	const d = D.values;
 	const v = {
 		type: d.type || 'coding', first: d.first || D.agents[0].id, second: d.second || D.agents[1].id,
-		task: d.brief || d.focus || d.reviewPrompt || '', reviewSource: d.reviewSource || '', repo: d.repo || '', base: d.base || 'main',
+		task: d.brief || d.focus || d.reviewPrompt || '', reviewSource: d.reviewSource || '', repo: d.repo || d.workspace || '', other: false, base: d.base || 'main',
 		plan: d.plan || 'none', verify: d.verify || 'yes', auditors: d.auditors === 'A' || d.auditors === 'B' ? 'A' : 'both',
 		after: !d.goal || d.goal === 'doc' ? 'doc' : d.goal === 'approve' ? 'approve' : 'fix', level: /^P/.test(d.goal || '') ? d.goal : 'P1',
 		scope: d.since ? 'since' : 'all', since: d.since || '', strict: d.strict || 'all', test: d.codeTest || d.auditTest || '',
@@ -172,6 +172,18 @@ if (form) {
 	};
 	// The page's first agent always leads; a template saved the other way round shows the same with the two swapped.
 	if ((v.type === 'coding' && d.coordinator === 'B') || (v.type === 'audit' && (d.lead === 'B' || d.auditors === 'B')) || (v.type === 'review' && d.reviewer === 'B')) { [v.first, v.second] = [v.second, v.first]; }
+	const short = r => { const m = (r.endsWith('.git') ? r.slice(0, -4) : r).split('/').filter(Boolean); return (r.includes('github.com') ? 'GitHub · ' : '') + m.slice(-2).join('/'); };
+	const known = [...new Set([...(v.repo ? [v.repo] : []), ...D.repos])];
+	v.other = !known.length;
+	const spaces = () => {
+		const ws = $('#ws'), none = v.type === 'review';
+		const list = [...(none ? [['', T.repoNone]] : []), ...known.map(r => [r, short(r)]), ['?', T.repoOther]];
+		ws.replaceChildren(...list.map(([value, label]) => { const o = document.createElement('option'); o.value = value; o.textContent = label; o.title = value; return o; }));
+		ws.hidden = !known.length;
+		ws.value = v.other ? '?' : v.repo;
+		if (ws.selectedIndex < 0) { v.repo = known[0] || ''; ws.value = v.repo; }
+		$('#wsother').hidden = !v.other;
+	};
 	const roles = { coding: [T.coordinates, T.works], audit: [T.leads, T.audits], review: [T.reviews, T.fixes] };
 	const tasks = { coding: [T.task, T.taskHint], audit: [T.focus, T.focusHint], review: [T.check, T.checkHint] };
 	const next = () => {
@@ -194,6 +206,7 @@ if (form) {
 			$('[data-row=since]').hidden = v.scope !== 'since';
 			$('[data-row=test]').hidden = v.after === 'doc';
 		}
+		spaces();
 		for (const s of $$('.seg')) { for (const b of s.children) { b.setAttribute('aria-checked', String(v[s.dataset.name] === b.dataset.v)); } }
 		$('#taskl').textContent = tasks[v.type][0];
 		$('#task').placeholder = tasks[v.type][1];
@@ -236,7 +249,7 @@ if (form) {
 		const out = { type: v.type, first: v.first, second: v.second };
 		if (v.type === 'coding') { Object.assign(out, { repo: v.repo, base: v.base, brief: v.task, coordinator: 'A', plan: v.plan, codeTest: v.test, verify: v.verify }); }
 		if (v.type === 'audit') { Object.assign(out, { repo: v.repo, base: v.base, auditors: v.auditors, lead: 'A', since: v.scope === 'since' ? v.since : '', focus: v.task.split(String.fromCharCode(10)).join(' '), goal: v.after === 'fix' ? v.level : v.after, auditTest: v.after === 'doc' ? '' : v.test }); }
-		if (v.type === 'review') { Object.assign(out, { reviewPrompt: v.task, reviewSource: v.reviewSource, reviewer: 'A', strict: v.strict }); }
+		if (v.type === 'review') { Object.assign(out, { reviewPrompt: v.task, reviewSource: v.reviewSource, reviewer: 'A', strict: v.strict, workspace: v.repo }); }
 		if (D.saving) { Object.assign(out, { saveName: v.saveName, schedule: v.schedule, days: v.days, date: v.date, time: v.time, skip: v.skip, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }); }
 		return out;
 	};
@@ -255,6 +268,7 @@ if (form) {
 	form.addEventListener('input', e => {
 		const el = e.target;
 		if (el.id === 'task') { v.task = el.value; }
+		else if (el.id === 'ws') { v.other = el.value === '?'; v.repo = v.other ? '' : el.value; if (v.other) { $('#wsother').value = ''; draw(); $('#wsother').focus(); } }
 		else if (el.dataset.skip) { v.skip = $$('[data-skip]').filter(c => c.checked).map(c => c.dataset.skip).join(','); }
 		else if (el.dataset.in === 'first' || el.dataset.in === 'second') {
 			// Two different agents always: picking the other one's agent swaps them.

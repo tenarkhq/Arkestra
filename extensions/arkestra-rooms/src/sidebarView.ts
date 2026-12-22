@@ -7,6 +7,8 @@
 
 import * as vscode from 'vscode';
 import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import * as path from 'node:path';
 import type { ListedSession } from './sessionHome';
 import { agentGroups, learnHosts, machineCount as rowMachines, nestRows, sessionFamily, sessionRowId, starters, threadFamily, threadGroup, threadMachine, type AgentListing, type Family, type GroupItem, type HostMap, type RowState, type SessionEntry, withoutHidden, type HiddenSessions } from './leftBar';
 import { LOCAL, readMachineEntries, relativeTime } from './machinesModel';
@@ -80,6 +82,8 @@ export class SidebarView implements vscode.WebviewViewProvider, vscode.Disposabl
 	static readonly id = 'arkestra.sidebar';
 	private view: vscode.WebviewView | undefined;
 	private query = '';
+	/** The product's mark, for the corner. */
+	private readonly mark = readFileSync(path.join(__dirname, '..', 'media', 'mark.svg'), 'utf8');
 	private timer: ReturnType<typeof setTimeout> | undefined;
 	private dirty = false;
 	/** Whether the pending render only refreshes (the page holds it while the mouse is on the list). */
@@ -119,7 +123,7 @@ export class SidebarView implements vscode.WebviewViewProvider, vscode.Disposabl
 	resolveWebviewView(view: vscode.WebviewView): void {
 		this.view = view;
 		view.webview.options = { enableScripts: true, localResourceRoots: [FONT_ROOT] };
-		view.webview.html = sidebarHtml(randomBytes(16).toString('base64'), strings(), pageFonts(view.webview));
+		view.webview.html = sidebarHtml(randomBytes(16).toString('base64'), strings(), pageFonts(view.webview), { mark: this.mark, version: String(this.context.extension.packageJSON.version ?? '') });
 		view.onDidDispose(() => { if (this.view === view) { this.view = undefined; this.watch(false); } }, undefined, this.disposables);
 		view.onDidChangeVisibility(() => {
 			this.watch(view.visible);
@@ -519,6 +523,9 @@ export class SidebarView implements vscode.WebviewViewProvider, vscode.Disposabl
 			case 'artifacts':
 				await vscode.commands.executeCommand('arkestra.artifacts.open');
 				return;
+			case 'extensions':
+				await vscode.commands.executeCommand('workbench.view.extensions');
+				return;
 			case 'machines':
 				await vscode.commands.executeCommand('arkestra.machines.open');
 				return;
@@ -556,6 +563,7 @@ function strings(): SidebarStrings {
 	return {
 		newChat: vscode.l10n.t('New chat'),
 		templates: vscode.l10n.t('Templates'),
+		extensions: vscode.l10n.t('Extensions'),
 		search: vscode.l10n.t('Search'),
 		searchPlaceholder: vscode.l10n.t('Search chats, boards, artifacts'),
 		boards: vscode.l10n.t('Boards'),

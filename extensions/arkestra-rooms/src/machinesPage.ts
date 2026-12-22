@@ -6,6 +6,8 @@
 
 import * as vscode from 'vscode';
 import { randomBytes } from 'node:crypto';
+import { appendFile, cp, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import * as path from 'node:path';
 import { homedir, hostname, userInfo } from 'node:os';
 import type { ExistingSession } from './agent';
 import { machinesHtml, type MachinesMessage, type MachinesStrings } from './machinesHtml';
@@ -169,7 +171,11 @@ export class MachinesPage implements vscode.Disposable {
 				return;
 			}
 			case 'browse': {
-				if (typeof m.machine !== 'string' || m.machine === LOCAL) {
+				if (typeof m.machine !== 'string') {
+					return;
+				}
+				if (m.machine === LOCAL) {
+					void this.panel?.webview.postMessage({ type: 'folders', machine: m.machine, ...await localFolders(typeof m.dir === 'string' ? m.dir : '') });
 					return;
 				}
 				await vscode.extensions.getExtension('vscode.arkestra-connections')?.activate();
@@ -179,10 +185,14 @@ export class MachinesPage implements vscode.Disposable {
 				return;
 			}
 			case 'terminalAt':
-				if (typeof m.machine === 'string' && m.machine !== LOCAL && typeof m.dir === 'string' && m.dir) {
+				if (m.machine === LOCAL && typeof m.dir === 'string' && path.isAbsolute(m.dir)) {
+					vscode.window.createTerminal({ name: path.basename(m.dir) || m.dir, cwd: m.dir }).show();
+				} else if (typeof m.machine === 'string' && m.machine !== LOCAL && typeof m.dir === 'string' && m.dir) {
 					await vscode.commands.executeCommand('arkestra.connections.openTerminal', m.machine, m.dir);
 				}
 				return;
+			case 'uploadStart': case 'uploadPiece': case 'uploadEnd': case 'uploadCancel':
+				return this.upload(m);
 			case 'remove':
 				// The page asked already (its inline confirm), so no second dialog.
 				if (typeof m.machine === 'string' && m.machine !== LOCAL) {
@@ -197,6 +207,75 @@ export class MachinesPage implements vscode.Disposable {
 				}
 				return;
 			}
+		}
+	}
+
+	/** The upload running now: its pieces are gathered in a folder of their own, then go into place together. */
+	private incoming: { id: string; machine: string; dir: string; files: string[]; at: string } | undefined;
+	private async upload(m: Extract<MachinesMessage, { type: `upload${string}` }>): Promise<void> {
+		const answer = (more: object) => void this.panel?.webview.postMessage({ type: 'uploadNext', id: m.id, ...more });
+		try {
+			if (m.type === 'uploadStart') {
+				await this.dropIncoming();
+				const files = Array.isArray(m.files) ? m.files.map(String) : [];
+				if (!files.length || files.some(f => !f || path.isAbsolute(f) || f.split(/[\\/]/).some(part => part === '..' || part === ''))) {
+					throw new Error(vscode.l10n.t('a file name is not usable'));
+				}
+				const tops = [...new Set(files.map(f => f.split('/')[0]))];
+				const there = m.machine === LOCAL ? await readdir(m.dir)
+					: await vscode.commands.executeCommand<string[]>('arkestra.connections.listNames', m.machine, m.dir);
+				const same = tops.filter(t => there.includes(t));
+				const yes = vscode.l10n.t('Replace');
+				if (same.length && await vscode.window.showWarningMessage(vscode.l10n.t('Already there: {0}. Replace?', same.slice(0, 5).join(', ')), { modal: true }, yes) !== yes) {
+					return answer({ no: true });
+				}
+				const at = await mkdtemp(path.join(homedir(), '.arkestra-upload-'));
+				this.incoming = { id: m.id, machine: m.machine, dir: m.dir, files, at };
+				for (const f of files) {
+					await mkdir(path.dirname(path.join(at, f)), { recursive: true });
+					await writeFile(path.join(at, f), '');
+				}
+				return answer({});
+			}
+			const now = this.incoming;
+			if (!now || now.id !== m.id) {
+				throw new Error(vscode.l10n.t('the upload was interrupted'));
+			}
+			if (m.type === 'uploadPiece') {
+				const file = now.files[m.file];
+				if (!file) {
+					throw new Error(vscode.l10n.t('a file name is not usable'));
+				}
+				await appendFile(path.join(now.at, file), Buffer.from(m.data, 'base64'));
+				return answer({});
+			}
+			if (m.type === 'uploadEnd') {
+				const tops = [...new Set(now.files.map(f => f.split('/')[0]))];
+				if (now.machine === LOCAL) {
+					for (const t of tops) {
+						await cp(path.join(now.at, t), path.join(now.dir, t), { recursive: true, force: true });
+					}
+				} else {
+					const done = await vscode.commands.executeCommand<{ error?: string } | undefined>('arkestra.connections.uploadFiles', now.machine, tops.map(t => path.join(now.at, t)), now.dir);
+					if (!done || done.error) {
+						throw new Error(done?.error ?? vscode.l10n.t('This connection no longer exists.'));
+					}
+				}
+				await this.dropIncoming();
+				return answer({});
+			}
+			await this.dropIncoming();
+		} catch (error) {
+			await this.dropIncoming();
+			answer({ error: error instanceof Error ? error.message : String(error) });
+		}
+	}
+
+	private async dropIncoming(): Promise<void> {
+		const now = this.incoming;
+		this.incoming = undefined;
+		if (now) {
+			await rm(now.at, { recursive: true, force: true });
 		}
 	}
 
@@ -250,7 +329,7 @@ export class MachinesPage implements vscode.Disposable {
 			now: Date.now(),
 			language: vscode.env.language,
 		});
-		await panel.webview.postMessage({ type: 'model', model, ...(reset ? { reset: true } : {}) });
+		await panel.webview.postMessage({ type: 'model', model: { ...model, walkLocal: vscode.env.uiKind === vscode.UIKind.Web }, ...(reset ? { reset: true } : {}) });
 	}
 }
 
@@ -315,5 +394,23 @@ function strings(): MachinesStrings {
 		readingFolders: vscode.l10n.t('Reading the folders…'),
 		noFolders: vscode.l10n.t('No folders here.'),
 		couldNotReadFolder: vscode.l10n.t('The folder could not be read: {0}'),
+		dropHere: vscode.l10n.t('Drop files or folders here to upload them into this folder.'),
+		pickFiles: vscode.l10n.t('Choose files…'),
+		uploading: vscode.l10n.t('Uploading {0} · {1}%'),
+		uploaded: vscode.l10n.t('Uploaded: {0}'),
+		uploadFailed: vscode.l10n.t('The upload failed: {0}'),
 	};
+}
+
+/** The folders of this machine in the page's own list (in a browser there is no folder dialog of the server worth its name). */
+async function localFolders(dir: string): Promise<{ dir: string; parent?: string; folders: string[]; error?: string }> {
+	const at = path.isAbsolute(dir) ? path.resolve(dir) : vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? homedir();
+	const parent = path.dirname(at);
+	const up = parent !== at ? { parent } : {};
+	try {
+		const list = await readdir(at, { withFileTypes: true });
+		return { dir: at, ...up, folders: list.filter(e => e.isDirectory() && !e.name.startsWith('.')).map(e => path.join(at, e.name)).sort((a, b) => a.localeCompare(b)) };
+	} catch (error) {
+		return { dir: at, ...up, folders: [], error: error instanceof Error ? error.message : String(error) };
+	}
 }

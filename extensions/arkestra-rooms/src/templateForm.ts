@@ -23,8 +23,10 @@ const QUOTA_LIMIT = 80;
 
 /** The saved setups, which the room engine keeps and starts on their schedule. */
 export interface SetupsApi {
-	/** The repositories the threads already work in. */
+	/** The workspaces the threads and saved templates already work in. */
 	repos(): Promise<readonly string[]>;
+	/** Opens and starts a room without saving its setup. */
+	open(request: TemplateRequest, project: string | undefined): Promise<void>;
 	list(): Promise<readonly Setup[]>;
 	save(setup: Omit<Setup, 'createdAt'>): Promise<void>;
 	remove(id: string): Promise<void>;
@@ -80,7 +82,7 @@ function pageStrings(): TemplatePageStrings {
 		focus: vscode.l10n.t('What should they focus on? (optional)'), focusHint: vscode.l10n.t('Empty: the whole repository'),
 		check: vscode.l10n.t('What should be checked, and against what?'), checkHint: vscode.l10n.t('The brief itself, or what to look for in the document below'),
 		source: vscode.l10n.t('The document (optional)'), sourceHint: vscode.l10n.t('A file path, or a GitHub file, issue or PR link'),
-		repo: vscode.l10n.t('Repository'), repoHint: vscode.l10n.t('A folder’s full path, or a GitHub link'), branch: vscode.l10n.t('Branch'),
+		repo: vscode.l10n.t('Workspace'), repoHint: vscode.l10n.t('A folder’s full path, or a GitHub link'), repoOther: vscode.l10n.t('Another folder or a GitHub link…'), repoNone: vscode.l10n.t('None'), branch: vscode.l10n.t('Branch'),
 		agents: vscode.l10n.t('Agents'), swap: vscode.l10n.t('Swap the roles'),
 		coordinates: vscode.l10n.t('coordinates and merges'), works: vscode.l10n.t('works on slices'), leads: vscode.l10n.t('leads the audit'), audits: vscode.l10n.t('audits on its own'), standsBy: vscode.l10n.t('helps with the fixes'), reviews: vscode.l10n.t('reviews'), fixes: vscode.l10n.t('fixes'),
 		plan: vscode.l10n.t('Slice plan'), planNone: vscode.l10n.t('Starts at once'), planApprove: vscode.l10n.t('I approve it first'),
@@ -144,7 +146,7 @@ export class TemplateFormPage implements vscode.Disposable {
 				...(editing ? { editing: editing.id } : {}),
 				values: editing?.values ?? {
 					type: ctx.task?.type ?? 'coding', ...(two[0] ? { first: two[0] } : {}), ...(two[1] ? { second: two[1] } : {}),
-					...(ctx.repo ? { repo: ctx.repo, base: ctx.branch || 'main' } : ctx.repos?.length === 1 ? { repo: ctx.repos[0] } : {}), ...(ctx.task?.brief ? { brief: ctx.task.brief } : {}),
+					...(ctx.repo ? { repo: ctx.repo, base: ctx.branch || 'main' } : ctx.repos?.length ? { repo: ctx.repos[0] } : {}), ...(ctx.task?.brief ? { brief: ctx.task.brief } : {}),
 				},
 			},
 		});
@@ -178,7 +180,7 @@ export class TemplateFormPage implements vscode.Disposable {
 					}
 					return undefined;
 				}
-				await this.start(req);
+				await (this.setups ? this.setups.open(req, vscode.workspace.workspaceFolders?.[0]?.uri.fsPath) : this.start(req));
 				return undefined;
 			} catch (error) {
 				return { message: vscode.l10n.t('The template room could not start: {0}', error instanceof Error ? error.message : String(error)) };
@@ -241,6 +243,6 @@ function kindName(type: TemplateType): string {
 
 /** `owner/name` of the template's repository, or its folder's last two parts. */
 function repoName(s: Setup): string {
-	const repo = s.request.code?.repo;
+	const repo = s.request.code?.repo ?? s.request.workspace;
 	return repo ? githubRepo(repo) ?? repo.split('/').slice(-2).join('/') : '';
 }

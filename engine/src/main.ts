@@ -371,10 +371,10 @@ const headOf = (repo: string, base: string) => new Promise<string | undefined>(r
 async function placed<S extends Pick<Setup, 'request' | 'project' | 'lastRun'>>(setup: S): Promise<S> {
 	const code = setup.request.code;
 	if (!code) {
-		return setup;
+		return setup.request.workspace ? { ...setup, project: (await localRepo(setup.request.workspace, '', true)).repo } : setup;
 	}
 	const { repo, base } = await localRepo(code.repo, code.base);
-	return { ...setup, project: setup.project ?? repo, request: { ...setup.request, code: { ...code, repo, base } } };
+	return { ...setup, project: repo, request: { ...setup.request, code: { ...code, repo, base } } };
 }
 
 async function brake(setup: Setup, slot: number, now: number): Promise<string | undefined> {
@@ -632,6 +632,7 @@ async function handle(peer: Peer, method: string, p: any): Promise<unknown> {
 			return setup;
 		}
 		case 'setups.delete': setups = setups.filter(x => x.id !== p.id); keepSetups(); return true;
+		case 'setups.open': return await openSetup({ request: p.request, ...(p.project ? { project: String(p.project) } : {}) });
 		case 'setups.run': return await startSetup(String(p.id));
 		case 'room.get': return (await roomOf(p.id).catch(() => undefined))?.state ?? null;
 		case 'room.create': {

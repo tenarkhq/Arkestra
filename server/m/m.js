@@ -10,7 +10,7 @@ const HU = {
   you: "Te", system: "{0} rendszerüzenet", asks: "Engedélyt kér: {0}", allow: "Engedem", always: "Mindig", deny: "Nem", decision: "{0} a döntésedre vár", planReady: "A szeletterv jóváhagyásra vár.", approve: "Jóváhagyom",
   paused: "Megállt: {0}", ended: "Vége: {0}", held: "A szoba elérte az átadások határát.", resume: "Folytatás", write: "Írj az ügynököknek…", writeTo: "Írj neki: {0}…", send: "Küldés", stop: "Kör leállítása", attach: "Kép vagy fájl csatolása", remove: "Eltávolítás: {0}",
   who: "Kivel?", here: "ezen a szerveren", ssh: "SSH-gép", template: "Vagy szoba sablonból", review: "Átnézés", coding: "Kódolás", audit: "Kód audit", first: { review: "Bíráló", coding: "Koordinátor", audit: "Vezető auditor" }, second: { review: "Javító", coding: "Végrehajtó", audit: "Másik auditor" },
-  repo: "Repó", noRepo: "Nincs ismert git-repó. Előbb nyiss meg egyet a gépen.", twoAgents: "Szobához két különböző, használható ügynök kell.", task: "Mi legyen a feladat?", focus: "Mire figyeljenek? (elhagyható)", start: "Indítás", tooBig: "{0} nagyobb 25 MB-nál.",
+  repo: "Munkaterület (workspace)", noRepo: "Nincs ismert git-repó. Előbb nyiss meg egyet a gépen.", twoAgents: "Szobához két különböző, használható ügynök kell.", task: "Mi legyen a feladat?", focus: "Mire figyeljenek? (elhagyható)", start: "Indítás", tooBig: "{0} nagyobb 25 MB-nál.",
   thisPhone: "Ezen a készüléken", evenClosed: "Akkor is szól, ha az Arkestra nincs nyitva.", when: "Mikor szóljon?", kWait: "Egy szál rád vár (döntés, engedély)", kDone: "Egy szoba végzett", kError: "Hiba miatt megállt",
   ios: "iPhone-on az értesítés csak a főképernyőre tett Arkestrából működik (Megosztás → Főképernyőhöz adás). A beállítás eszközönként külön van.", perDevice: "A beállítás eszközönként külön van.", denied: "Az értesítés le van tiltva ezen a készüléken; a böngésző beállításaiban engedélyezheted.", noPush: "Ez a böngésző itt nem tud értesítést fogadni.",
   savedSetups: "Mentett sablonok", repoHint: "GitHub-link vagy mappa", goSetup: "Indítás: {0}", manual: "kézi indítás", del: "Szál törlése", delSure: "Biztosan törlöd? Az üzenetei nem hozhatók vissza.", delYes: "Törlöm", delNo: "Mégse",
@@ -23,7 +23,7 @@ const EN = {
   you: "You", system: "{0} system messages", asks: "Asks for permission: {0}", allow: "Allow", always: "Always", deny: "No", decision: "{0} waits for your decision", planReady: "The slice plan waits for your approval.", approve: "Approve",
   paused: "Stopped: {0}", ended: "Ended: {0}", held: "The room reached its limit of hand-overs.", resume: "Continue", write: "Write to the agents…", writeTo: "Write to {0}…", send: "Send", stop: "Stop the turn", attach: "Attach a picture or file", remove: "Remove {0}",
   who: "With whom?", here: "on this server", ssh: "SSH machine", template: "Or a room from a template", review: "Brief check", coding: "Coding", audit: "Code audit", first: { review: "Reviewer", coding: "Coordinator", audit: "Lead auditor" }, second: { review: "Fixer", coding: "Second agent", audit: "Second auditor" },
-  repo: "Repository", noRepo: "No git repository is known yet. Open one on the computer first.", twoAgents: "A room needs two different ready agents.", task: "What is the task?", focus: "What should they focus on? (optional)", start: "Start", tooBig: "{0} is larger than 25 MB.",
+  repo: "Workspace", noRepo: "No git repository is known yet. Open one on the computer first.", twoAgents: "A room needs two different ready agents.", task: "What is the task?", focus: "What should they focus on? (optional)", start: "Start", tooBig: "{0} is larger than 25 MB.",
   thisPhone: "On this device", evenClosed: "Also when Arkestra is not open.", when: "When?", kWait: "A thread waits for you (a decision, a permission)", kDone: "A room is done", kError: "Stopped on an error",
   ios: "On an iPhone notifications work only from Arkestra on the home screen (Share → Add to Home Screen). Each device has its own setting.", perDevice: "Each device has its own setting.", denied: "Notifications are blocked on this device; allow them in the browser's settings.", noPush: "This browser cannot receive notifications here.",
   savedSetups: "Saved templates", repoHint: "GitHub link or folder", goSetup: "Start: {0}", manual: "started by hand", del: "Delete the thread", delSure: "Delete it for good? Its messages cannot be brought back.", delYes: "Delete", delNo: "Keep",
@@ -123,6 +123,7 @@ function homeView() {
       : data.sections.filter((s) => s.items.length || !query).map((s) => block(s.id, s.name, s.items));
     const list = h("div", { class: "list" }, parts);
     if (!list.childElementCount) list.append(h("p", { class: "empty" }, query ? t("noMatch") : homeTab === "sections" ? t("noSections") : t("none")));
+    list.append(h("p", { class: "ver" }, `Arkestra v${data.version}`));
     const top = main.scrollTop || homeScroll;
     main.replaceChildren(list); main.scrollTop = top;
   }
@@ -259,7 +260,7 @@ function newView() {
     const list = ready().map((a) => ({ value: a.id, label: a.name }));
     const extra = !type ? null : list.length < 2 ? h("p", { class: "note" }, t("twoAgents")) : [
       h("div", { class: "pick" }, select(T.first[type], "first", list)), h("div", { class: "pick" }, select(T.second[type], "second", list)),
-      type === "review" ? null : h("label", { class: "pick" }, t("repo"), h("input", { list: "repos", value: sel.repo ?? "", placeholder: t("repoHint"), autocapitalize: "none", autocorrect: "off", spellcheck: "false", oninput: (e) => { sel.repo = e.target.value; } }), h("datalist", { id: "repos" }, options.repos.map((r) => h("option", { value: r }))))];
+      h("label", { class: "pick" }, t("repo"), h("input", { list: "repos", value: sel.repo ?? "", placeholder: t("repoHint"), autocapitalize: "none", autocorrect: "off", spellcheck: "false", oninput: (e) => { sel.repo = e.target.value; } }), h("datalist", { id: "repos" }, options.repos.map((r) => h("option", { value: r }))))];
     const saved = options.setups.map((s) => h("button", { class: "agent" + (setup === s.id ? " on" : ""), type: "button", "aria-pressed": setup === s.id, onclick: () => { setup = setup === s.id ? null : s.id; type = null; draw(); } },
       h("span", {}, h("b", {}, s.name), h("small", {}, [t(s.type), s.repo, s.next ? when(new Date(s.next).toISOString(), true) : t("manual")].filter(Boolean).join(" · ")))));
     pad.replaceChildren(...[h("div", { class: "cap" }, t("who")), agents, saved.length ? [h("div", { class: "cap" }, t("savedSetups")), saved] : null, h("div", { class: "cap" }, t("template")), h("div", { class: "chips" }, chip("review"), chip("coding"), chip("audit")), extra].flat(Infinity).filter(Boolean));

@@ -22,7 +22,7 @@ const read = (c: TemplateContext, values: Record<string, string>) => {
 };
 
 test('each type shows its own fields; the audit lead only for two auditors, its test only when it fixes', () => {
-	assert.deepEqual(ids(ctx, { type: 'review' }), ['type', 'first', 'second', 'reviewPrompt', 'reviewSource', 'reviewer', 'strict']);
+	assert.deepEqual(ids(ctx, { type: 'review' }), ['type', 'first', 'second', 'reviewPrompt', 'workspace', 'reviewSource', 'reviewer', 'strict']);
 	assert.deepEqual(ids(ctx, { type: 'coding' }), ['type', 'first', 'second', 'repo', 'base', 'brief', 'coordinator', 'plan', 'codeTest', 'verify']);
 	assert.deepEqual(ids(ctx, { type: 'audit', auditors: 'both', goal: 'doc' }), ['type', 'first', 'second', 'repo', 'base', 'auditors', 'lead', 'since', 'focus', 'goal']);
 	assert.deepEqual(ids(ctx, { type: 'audit', auditors: 'B', goal: 'P1' }), ['type', 'first', 'second', 'repo', 'base', 'auditors', 'since', 'focus', 'goal', 'auditTest']);

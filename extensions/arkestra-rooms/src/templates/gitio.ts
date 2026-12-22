@@ -65,10 +65,17 @@ const cloning = new Map<string, Promise<unknown>>();
 /**
  * The repository on this machine: a folder as it is; a GitHub link as a clone under `~/repos/<owner>/<name>`, made
  * at first and brought up to date after that. An empty `base` is the repository's own default branch.
+ * `anyFolder`: a folder outside git will do too.
  */
-export async function localRepo(repo: string, base: string, home = homedir()): Promise<{ repo: string; base: string }> {
+export async function localRepo(repo: string, base: string, anyFolder = false, home = homedir()): Promise<{ repo: string; base: string }> {
 	const name = githubRepo(repo);
 	if (!name) {
+		if (!(await stat(repo).then(s => s.isDirectory(), () => false))) {
+			throw new Error(`There is no such folder: ${repo}`);
+		}
+		if (anyFolder) {
+			return { repo, base };
+		}
 		return { repo, base: base || (await must(repo, ['rev-parse', '--abbrev-ref', 'HEAD'])) };
 	}
 	const dir = path.join(home, 'repos', name);

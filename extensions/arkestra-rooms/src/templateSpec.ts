@@ -14,6 +14,8 @@ export interface TemplateRequest {
 	readonly members: Record<Role, Member>;
 	readonly title: string;
 	readonly max: number;
+	/** Where a review room works: a folder here, or a GitHub link; coding and audit rooms work in `code.repo`. */
+	readonly workspace?: string;
 	readonly review?: { reviewer: Role; prompt: string; source?: string; strict: 'all' | 'major' | 'critical' };
 	readonly code?: { repo: string; base: string; coordinator: Role; prompt: string; issue?: string; plan: 'approve' | 'none'; test?: string; verify: boolean };
 	readonly audit?: Pick<AuditState, 'auditors' | 'lead' | 'since' | 'focus' | 'goal' | 'fix' | 'levels'>;
@@ -121,6 +123,7 @@ export function templateFormSpec(ctx: TemplateContext, t: TemplateFormStrings): 
 			{ kind: 'choice', id: 'second', label: t.second, style: 'select', options: agents, ...(second ? { value: second } : {}) },
 			// Brief check
 			{ kind: 'textarea', id: 'reviewPrompt', label: t.reviewPrompt, when: review },
+			{ kind: 'text', id: 'workspace', label: t.repo, optional: true, when: review },
 			{ kind: 'text', id: 'reviewSource', label: t.reviewSource, hint: t.reviewSourceHint, value: brief, optional: true, when: review },
 			{ kind: 'choice', id: 'reviewer', label: t.reviewer, when: review, options: [{ value: 'A', label: t.firstReviews }, { value: 'B', label: t.secondReviews }] },
 			{ kind: 'choice', id: 'strict', label: t.strict, when: review, options: [{ value: 'all', label: t.strictAll }, { value: 'major', label: t.strictMajor }, { value: 'critical', label: t.strictCritical }] },
@@ -167,8 +170,12 @@ export function templateRequest(values: Readonly<Record<string, string>>, ctx: T
 	if (type === 'review') {
 		const prompt = values.reviewPrompt ?? '';
 		const source = values.reviewSource ?? '';
+		const workspace = (values.workspace ?? '').trim();
+		if (workspace && !workspace.startsWith('/') && !githubRepo(workspace)) {
+			return { field: 'workspace', message: t.noRepo };
+		}
 		const strict = values.strict === 'major' || values.strict === 'critical' ? values.strict : 'all';
-		return { type, members, title: fill(t.reviewTitle, line(prompt)), max: DEFAULT_MAX.review, review: { reviewer: role(values.reviewer), prompt, ...(source ? { source } : {}), strict } };
+		return { type, members, title: fill(t.reviewTitle, line(prompt)), max: DEFAULT_MAX.review, ...(workspace ? { workspace } : {}), review: { reviewer: role(values.reviewer), prompt, ...(source ? { source } : {}), strict } };
 	}
 	const repo = (values.repo ?? ctx.repo ?? '').trim();
 	if (!repo.startsWith('/') && !githubRepo(repo)) {

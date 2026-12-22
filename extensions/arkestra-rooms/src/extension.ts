@@ -1259,6 +1259,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 		list: () => engine.request('setups.list'),
 		save: async setup => { await engine.request('setups.save', { setup }); },
 		remove: async id => { await engine.request('setups.delete', { id }); },
+		open: async (request, project) => {
+			const roomId = await engine.request<string>('setups.open', { request, ...(project ? { project } : {}) });
+			refreshThreads();
+			await threads.open(roomId);
+		},
 		run: async id => {
 			const roomId = await engine.request<string>('setups.run', { id });
 			refreshThreads();

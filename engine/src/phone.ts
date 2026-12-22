@@ -5,7 +5,9 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { existsSync } from 'node:fs';
+import { version } from '../../extensions/arkestra-rooms/package.json';
 import { mkdir, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import * as path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ActivityBoard } from '../../extensions/arkestra-rooms/src/activity';
@@ -162,7 +164,7 @@ export class Phone {
 		const newest = (a: ThreadSummary, b: ThreadSummary) => b.lastAt.localeCompare(a.lastAt);
 		const sections = parseSections(this.host.sections()).map(s => ({ id: s.id, name: s.name, items: s.threadIds.map(id => byId.get(id)).filter((t): t is ThreadSummary => !!t && shown(t)).sort(newest).map(t => thread(t)) }));
 		const pinned = live.filter(t => t.pinned && shown(t)).sort(newest).map(t => thread(t));
-		return { groups, sections, pinned };
+		return { groups, sections, pinned, version };
 	}
 
 	// ---- one thread
@@ -294,11 +296,14 @@ export class Phone {
 				folders.add(fileURLToPath(s.project));
 			}
 		}
+		// The GitHub links of the saved templates stay links: choosing one brings its clone up to date.
+		const links = this.host.setups().map(s => s.request.code?.repo ?? s.request.workspace ?? '').filter(r => githubRepo(r)).map(r => `https://github.com/${githubRepo(r)}`);
+		const clones = new Set(links.map(l => path.join(homedir(), 'repos', githubRepo(l)!)));
 		const roots = await Promise.all([...folders].slice(0, 40).map(f => repoRoot(f).catch(() => undefined)));
 		return {
 			agents: entries.map(e => ({ id: e.agent.id, name: e.agent.name, remote: e.agent.id.includes('@'), ready: e.readiness.ready, ...(e.readiness.reason ? { reason: e.readiness.reason } : {}) })),
 			// A work tree of a room is not a repository to start from.
-			repos: [...new Set(roots.filter((r): r is string => !!r && !r.includes(`${path.sep}.arkestra${path.sep}`)))].sort(),
+			repos: [...new Set([...links, ...roots.filter((r): r is string => !!r && !clones.has(r) && !r.includes(`${path.sep}.arkestra${path.sep}`))])].sort(),
 			setups: this.host.setups().map(s => ({ id: s.id, name: s.name, type: s.request.type, ...(s.request.code ? { repo: githubRepo(s.request.code.repo) ?? path.basename(s.request.code.repo) } : {}), next: s.schedule ? nextRun(s.schedule, Date.now()) : null })),
 		};
 	}
@@ -317,7 +322,7 @@ export class Phone {
 		const title = `${String(p.label ?? type).slice(0, 40)} · `;
 		const line = text.split('\n')[0].slice(0, 50);
 		if (type === 'review') {
-			return await this.host.openTemplate({ type, members, title: title + line, max: DEFAULT_MAX.review, review: { reviewer: 'A', prompt: text, strict: 'all' } }, this.host.cwd(b.id));
+			return await this.host.openTemplate({ type, members, title: title + line, max: DEFAULT_MAX.review, ...(String(p.repo ?? '').trim() ? { workspace: String(p.repo).trim() } : {}), review: { reviewer: 'A', prompt: text, strict: 'all' } }, this.host.cwd(b.id));
 		}
 		// A GitHub link is cloned when the room opens; its base is then the repository's own default branch.
 		const link = githubRepo(String(p.repo ?? ''));

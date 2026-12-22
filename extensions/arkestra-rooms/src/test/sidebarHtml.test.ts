@@ -7,7 +7,7 @@ import * as assert from 'node:assert/strict';
 import { Script } from 'node:vm';
 import { sidebarHtml, type SidebarStrings } from '../sidebarHtml';
 
-const keys = ['newChat', 'templates', 'search', 'searchPlaceholder', 'boards', 'artifacts', 'machines', 'pinned', 'newSection', 'archived', 'showOlder', 'showFewer', 'noChats', 'noMatch', 'more', 'running', 'moveTo', 'noSection', 'newSectionMenu', 'sectionName', 'pin', 'unpin', 'rename', 'archive', 'restore', 'delete', 'renameSection', 'moveUp', 'moveDown', 'deleteSection'];
+const keys = ['newChat', 'templates', 'extensions', 'search', 'searchPlaceholder', 'boards', 'artifacts', 'machines', 'pinned', 'newSection', 'archived', 'showOlder', 'showFewer', 'noChats', 'noMatch', 'more', 'running', 'moveTo', 'noSection', 'newSectionMenu', 'sectionName', 'pin', 'unpin', 'rename', 'archive', 'restore', 'delete', 'renameSection', 'moveUp', 'moveDown', 'deleteSection'];
 const strings = Object.fromEntries(keys.map(k => [k, k === 'newChat' ? 'New <b>chat</b> "x"' : k])) as unknown as SidebarStrings;
 
 test('the page runs only its own nonce, shows its strings escaped and its script compiles', () => {

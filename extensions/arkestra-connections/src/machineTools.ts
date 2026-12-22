@@ -30,6 +30,11 @@ export class MachineTools implements vscode.Disposable {
 			// With a folder: the page's "Open a terminal here"; without: the palette's, in the machine's default folder.
 			vscode.commands.registerCommand('arkestra.connections.openTerminal', (machineId?: string, dir?: unknown) => this.openTerminal(machineId, typeof dir === 'string' && dir ? dir : undefined)),
 			vscode.commands.registerCommand('arkestra.connections.upload', (machineId?: string) => this.pickAndUpload(machineId)),
+			// The names already in a folder, before an upload into it.
+			vscode.commands.registerCommand('arkestra.connections.listNames', async (machineId?: unknown, dir?: unknown) => {
+				const machine = typeof machineId === 'string' ? this.machines().find(m => m.id === machineId) : undefined;
+				return machine && typeof dir === 'string' ? (await listRemote(machine, dir, this.ssh())).map(e => e.name) : [];
+			}),
 			// Files attached in a thread, for an agent on an SSH machine: its absolute folder there, or the error.
 			vscode.commands.registerCommand('arkestra.connections.uploadFiles', (machineId?: unknown, files?: unknown, dir?: unknown) => this.uploadFiles(machineId, files, dir)),
 		);
