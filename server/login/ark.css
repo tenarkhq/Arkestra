@@ -29,7 +29,7 @@ body {
   display: none !important;
 }
 
-/* who wrote a block: Claude amber, Codex green, Roland the accent blue; drawn from the H palette */
+/* who wrote a block: Claude amber, Codex green, the user the accent blue; drawn from the H palette */
 :root {
   --ark-claude: var(--tk-gauge-amber-a);
   --ark-claude-soft: color-mix(in srgb, var(--tk-gauge-amber-a) 9%, transparent);
@@ -588,7 +588,7 @@ body {
   text-align: center;
 }
 
-/* A message of Roland's the daemon did not take. */
+/* A message of the user's the daemon did not take. */
 .entry-sending { opacity: 0.75; }
 .entry-failed { border-inline-start: 3px solid var(--tk-neg-line); }
 .entry-delivery {
@@ -871,7 +871,7 @@ body {
   border: 1px solid var(--tk-accent-line);
 }
 
-/* agent answers, thinking and errors fill the reading column; only Roland's own message is a bubble */
+/* agent answers, thinking and errors fill the reading column; only the user's own message is a bubble */
 .entry-assistant,
 .entry-thinking,
 .entry-error {
