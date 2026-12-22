@@ -13,7 +13,7 @@ import type { Agent, AgentChoices, AgentEvent, ExistingSession, Message, Permiss
 import { RpcClient, type Notification } from './rpc';
 import { parseWorktree, worktreeScript, type WorktreeChange } from './worktree';
 import { watchLocal as watchLocalStates, watchRemote as watchRemoteStates, type LiveState } from './liveStates';
-import { LineSplitter, followLocal, followRemote } from './follow';
+import { LineSplitter, followLocal, followRemote, ARKESTRA_PROMPT } from './follow';
 import { RolloutHistory, checkThreadId, codexImages, codexMeta, codexPiece, codexToolLine, codexUserText, latestTokenCountScript, localRollout, locateRolloutScript, readLocalRollout, readRolloutScript, rolloutLimits, type RolloutRead } from './codexFollow';
 
 export type CodexAuth = { readonly mode: 'subscription' } | { readonly mode: 'apiKey'; readonly key: string | undefined };
@@ -81,7 +81,7 @@ const isoTime = (t: unknown): string | undefined => typeof t === 'number' ? new 
 /** Codex's thread list (thread/list) as existing sessions, newest first; the rooms' own threads left out. */
 export function codexSessions(data: unknown): ExistingSession[] {
 	const list = Array.isArray((data as any)?.data) ? (data as any).data : [];
-	return list.filter((t: any) => typeof t?.id === 'string' && !(typeof t.preview === 'string' && ARKESTRA_FIRST.test(t.preview))).map((t: any) => {
+	return list.filter((t: any) => typeof t?.id === 'string' && !(typeof t.preview === 'string' && (ARKESTRA_FIRST.test(t.preview) || ARKESTRA_PROMPT.test(t.preview)))).map((t: any) => {
 		const first = typeof t.preview === 'string' ? t.preview.trim().split('\n')[0].trim() : '';
 		const parent = typeof t.parentThreadId === 'string' && t.parentThreadId ? t.parentThreadId : undefined;
 		// A sub-agent thread is named as Codex names it (its name, else its nickname and role), else by its task.
