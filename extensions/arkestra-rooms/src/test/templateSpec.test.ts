@@ -6,6 +6,9 @@
 import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
 import { readForm, visibleFields } from '../pageForm';
+import { Script } from 'node:vm';
+import { githubRepo } from '../templates/gitio';
+import { templatePage } from '../templatePage';
 import { briefReference, templateFormSpec, templateRequest, type TemplateContext, type TemplateFormStrings } from '../templateSpec';
 
 const t = new Proxy({}, { get: (_x, k) => k === 'reviewTitle' || k === 'codingTitle' || k === 'auditTitle' ? `${String(k)}: {0}` : k === 'sinceTitle' ? 'since {0}' : String(k) }) as unknown as TemplateFormStrings;
@@ -20,11 +23,11 @@ const read = (c: TemplateContext, values: Record<string, string>) => {
 
 test('each type shows its own fields; the audit lead only for two auditors, its test only when it fixes', () => {
 	assert.deepEqual(ids(ctx, { type: 'review' }), ['type', 'first', 'second', 'reviewPrompt', 'reviewSource', 'reviewer', 'strict']);
-	assert.deepEqual(ids(ctx, { type: 'coding' }), ['type', 'first', 'second', 'base', 'brief', 'coordinator', 'plan', 'codeTest', 'verify']);
-	assert.deepEqual(ids(ctx, { type: 'audit', auditors: 'both', goal: 'doc' }), ['type', 'first', 'second', 'base', 'auditors', 'lead', 'since', 'focus', 'goal']);
-	assert.deepEqual(ids(ctx, { type: 'audit', auditors: 'B', goal: 'P1' }), ['type', 'first', 'second', 'base', 'auditors', 'since', 'focus', 'goal', 'auditTest']);
+	assert.deepEqual(ids(ctx, { type: 'coding' }), ['type', 'first', 'second', 'repo', 'base', 'brief', 'coordinator', 'plan', 'codeTest', 'verify']);
+	assert.deepEqual(ids(ctx, { type: 'audit', auditors: 'both', goal: 'doc' }), ['type', 'first', 'second', 'repo', 'base', 'auditors', 'lead', 'since', 'focus', 'goal']);
+	assert.deepEqual(ids(ctx, { type: 'audit', auditors: 'B', goal: 'P1' }), ['type', 'first', 'second', 'repo', 'base', 'auditors', 'since', 'focus', 'goal', 'auditTest']);
 	// Without a repository coding and audit say so instead of asking for a branch.
-	assert.deepEqual(ids({ agents }, { type: 'coding' }).slice(0, 4), ['type', 'first', 'second', 'noRepo']);
+	assert.deepEqual(ids({ agents }, { type: 'coding' }).slice(0, 4), ['type', 'first', 'second', 'repo']);
 });
 
 test('the thread used last chooses the two agents; a task presets the type and the brief', () => {
@@ -58,7 +61,7 @@ test('the room from the form: a brief check, a coding room with an issue as its 
 
 test('what cannot start says where: the same agent twice, no repository for coding', () => {
 	assert.deepEqual(templateRequest({ type: 'review', first: 'claude', second: 'claude', reviewPrompt: 'x' }, ctx, t), { field: 'second', message: 'sameAgent' });
-	assert.deepEqual(templateRequest({ type: 'coding', first: 'claude', second: 'gemini', brief: 'x' }, { agents }, t), { field: 'noRepo', message: 'noRepo' });
+	assert.deepEqual(templateRequest({ type: 'coding', first: 'claude', second: 'gemini', brief: 'x' }, { agents }, t), { field: 'repo', message: 'noRepo' });
 	// A required brief is the form's own check.
 	assert.deepEqual(readForm(templateFormSpec(ctx, t), { type: 'coding', first: 'claude', second: 'gemini', brief: ' ' }, 'Required'), { ok: false, field: 'brief', message: 'Required' });
 });
@@ -67,4 +70,14 @@ test('a brief that is a reference: an issue or PR link, #123 or a task number on
 	assert.deepEqual(briefReference('T88\ndo it'), { issue: 'T88', prompt: 'do it' });
 	assert.deepEqual(briefReference('https://github.com/o/r/pull/9'), { issue: 'https://github.com/o/r/pull/9', prompt: '' });
 	assert.deepEqual(briefReference('  write the thing  '), { prompt: 'write the thing' });
+});
+
+test('the repository may be a GitHub link; the page and its script are locked down and compile', () => {
+	const r = templateRequest({ type: 'audit', first: 'claude', second: 'gemini', repo: 'https://github.com/owner/name.git', base: 'main', auditors: 'both', lead: 'A', goal: 'P3' }, { agents }, t);
+	assert.ok(!('message' in r) && r.code?.repo === 'https://github.com/owner/name.git' && r.audit?.fix === 'auto' && r.audit.levels === 'P3');
+	assert.deepEqual(['https://github.com/o/n.git', 'github.com/o/n', 'git@github.com:o/n.git', 'https://github.com/o/n/tree/main', '/srv/n', 'https://example.com/o/n', 'github.com/../n'].map(githubRepo), ['o/n', 'o/n', 'o/n', 'o/n', undefined, undefined, undefined]);
+	const page = templatePage({ nonce: 'N', t: new Proxy({ dayNames: ['Mo'] }, { get: (o, k) => k in o ? (o as any)[k] : k === 'toJSON' ? undefined : String(k), ownKeys: () => ['dayNames'] }) as any, data: { agents, repos: [], values: {}, setups: [{ id: 's', name: '<b>x', what: '', when: '', timed: false }], saving: true } });
+	assert.match(page, /default-src 'none'; style-src 'nonce-N'; script-src 'nonce-N';/);
+	assert.ok(page.includes('&lt;b&gt;x') && !page.includes('<b><b>x'));
+	assert.doesNotThrow(() => new Script(/<script nonce="N">([\s\S]*?)<\/script>/.exec(page)![1]));
 });

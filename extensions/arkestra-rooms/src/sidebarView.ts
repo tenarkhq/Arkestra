@@ -8,7 +8,7 @@
 import * as vscode from 'vscode';
 import { randomBytes } from 'node:crypto';
 import type { ListedSession } from './sessionHome';
-import { agentGroups, learnHosts, machineCount as rowMachines, nestRows, sessionFamily, sessionRowId, starters, threadFamily, threadGroup, threadMachine, type AgentListing, type Family, type GroupItem, type HostMap, type RowState, type SessionEntry } from './leftBar';
+import { agentGroups, learnHosts, machineCount as rowMachines, nestRows, sessionFamily, sessionRowId, starters, threadFamily, threadGroup, threadMachine, type AgentListing, type Family, type GroupItem, type HostMap, type RowState, type SessionEntry, withoutHidden, type HiddenSessions } from './leftBar';
 import { LOCAL, readMachineEntries, relativeTime } from './machinesModel';
 import { addSection, deleteSection, keepThreads, layoutThreads, matches, moveSection, moveThread, parseSections, renameSection, sectionOf, sectionsFromCategories, shiftSection, type Section } from './sections';
 import { MachinesPage } from './machinesPage';
@@ -57,6 +57,8 @@ export interface SidebarSource {
 	boards(): readonly SidebarBoard[];
 	pinnedArtifacts(): Promise<readonly { key: string; title: string; kind: string }[]>;
 	machineSessions(): readonly MachineSessions[];
+	/** The sessions the user deleted from the lists. */
+	hidden(): HiddenSessions;
 	/** Clears the cached session lists. */
 	refreshSessions(): void;
 	/**
@@ -262,7 +264,7 @@ export class SidebarView implements vscode.WebviewViewProvider, vscode.Disposabl
 		const machines = machineNames();
 		const listings: AgentListing[] = this.source.machineSessions().flatMap(a => {
 			const sessions = this.listings.get(a.id);
-			return sessions ? [{ agentId: a.id, sessions }] : [];
+			return sessions ? [{ agentId: a.id, sessions: withoutHidden(a.id, sessions, this.source.hidden()) }] : [];
 		});
 		const groups = agentGroups({ threads: layout.unsectioned, all: threads, listings, query: q, now, busy: id => this.source.busy(id), label: groupName, textHit });
 		const several = rowMachines(groups) > 1;
@@ -356,6 +358,9 @@ export class SidebarView implements vscode.WebviewViewProvider, vscode.Disposabl
 			if (input.viewType.endsWith('arkestra.artifacts')) {
 				return 'nav:artifacts';
 			}
+			if (input.viewType.endsWith('arkestra.templateRoom')) {
+				return 'nav:templates';
+			}
 			if (input.viewType.endsWith('arkestra.machines')) {
 				return 'nav:machines';
 			}
@@ -401,8 +406,10 @@ export class SidebarView implements vscode.WebviewViewProvider, vscode.Disposabl
 				if (m.action === 'rename' && !(text(m.name) && m.name.trim())) {
 					return; // renamed in place: an empty name keeps the old one
 				}
-				if (m.action === 'delete' && text(m.id) && this.sessionRows.has(m.id)) {
-					return; // a session no thread continues stays on its machine
+				const listed = m.action === 'delete' && text(m.id) ? this.sessionRows.get(m.id) : undefined;
+				if (listed) {
+					await vscode.commands.executeCommand('arkestra.rooms.deleteSession', listed.agentId, listed.session);
+					return;
 				}
 				if (m.action === 'beside') {
 					// Next to what the middle shows now: a session row is continued in a thread first.
@@ -503,6 +510,9 @@ export class SidebarView implements vscode.WebviewViewProvider, vscode.Disposabl
 				await vscode.commands.executeCommand(has ? NEW_CHAT : 'arkestra.rooms.newThread');
 				return;
 			}
+			case 'templates':
+				await vscode.commands.executeCommand('arkestra.rooms.newTemplateRoom');
+				return;
 			case 'boards':
 				await vscode.commands.executeCommand('arkestra.github.openBoards');
 				return;
@@ -545,6 +555,7 @@ function machineCount(): number {
 function strings(): SidebarStrings {
 	return {
 		newChat: vscode.l10n.t('New chat'),
+		templates: vscode.l10n.t('Templates'),
 		search: vscode.l10n.t('Search'),
 		searchPlaceholder: vscode.l10n.t('Search chats, boards, artifacts'),
 		boards: vscode.l10n.t('Boards'),

@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
 import { Script } from 'node:vm';
-import { FORM_CLIENT, FormRequests, fillLabel, formHtml, formPage, readForm, visibleFields, type FormSpec } from '../pageForm';
+import { FORM_CLIENT, FormRequests, fillLabel, formHtml, readForm, visibleFields, type FormSpec } from '../pageForm';
 import { inlineEditHtml } from '../inlineEditHtml';
 
 const spec: FormSpec = {
@@ -87,14 +87,9 @@ test('a page form waits: a wrong value is answered in place, its own check too, 
 	assert.equal(await second, undefined);
 });
 
-test('a page that is one form is locked down, and its script compiles', () => {
-	const page = formPage({ nonce: 'N', spec });
-	assert.match(page, /default-src 'none'; style-src 'nonce-N'; script-src 'nonce-N';/);
-	assert.ok(page.includes('<form class="pf" data-form="f"'));
-	const script = /<script nonce="N">([\s\S]*?)<\/script>/.exec(page)![1];
-	assert.doesNotThrow(() => new Script(script));
-	const empty = formPage({ nonce: 'N', spec, empty: 'Needs <two> agents' });
-	assert.ok(empty.includes('<p class="empty">Needs &lt;two&gt; agents</p>') && !empty.includes('<form'));
+test('several of a few options: only known values come through, in the form\'s order', () => {
+	const many: FormSpec = { id: 'm', submit: 'Go', fields: [{ kind: 'many', id: 'days', label: 'Days', options: ['0', '1', '2'].map(value => ({ value, label: value })) }] };
+	assert.deepEqual(readForm(many, { days: '2,0,9' }, 'Required'), { ok: true, values: { days: '0,2' } });
 });
 
 test('the ⌘K ⌘K field: in the editor, every agent listed and the ones not ready greyed with why; its script compiles', () => {

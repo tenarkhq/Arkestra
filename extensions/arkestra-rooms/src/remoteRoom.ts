@@ -7,6 +7,7 @@ import { connect } from 'node:net';
 import { Room, type RoomState, type TurnSink } from './room';
 import type { Agent, AgentEvent, AgentRegistry } from './agent';
 import { Peer, type Notice } from './engineWire';
+import type { HiddenSessions } from './leftBar';
 import { outcomeOf, type RunEvent, type RunHandle, type RunOutcome, type TemplateWord } from './templates/run';
 import type { TemplateState } from './templates/types';
 
@@ -19,6 +20,8 @@ export class EngineClient {
 	private readonly roomListeners = new Set<(state: RoomState) => void>();
 	private readonly turnListeners = new Set<(roomId: string, agentId: string, event: AgentEvent | { kind: 'start' } | { kind: 'end' }) => void>();
 	private readonly runningListeners = new Set<(roomId: string, running: boolean) => void>();
+	private readonly hiddenListeners = new Set<(hidden: HiddenSessions) => void>();
+	private readonly removedListeners = new Set<(roomId: string) => void>();
 	private readonly sectionListeners = new Set<(sections: unknown) => void>();
 	private readonly doneListeners = new Set<(id: number) => void>();
 	private readonly runListeners = new Set<(notice: RunNotice) => void>();
@@ -61,6 +64,18 @@ export class EngineClient {
 		return { dispose: () => this.runningListeners.delete(listener) };
 	}
 
+	/** The sessions deleted from the lists changed. */
+	onHidden(listener: (hidden: HiddenSessions) => void): { dispose(): void } {
+		this.hiddenListeners.add(listener);
+		return { dispose: () => this.hiddenListeners.delete(listener) };
+	}
+
+	/** A room was deleted, on this page or another. */
+	onRemoved(listener: (roomId: string) => void): { dispose(): void } {
+		this.removedListeners.add(listener);
+		return { dispose: () => this.removedListeners.delete(listener) };
+	}
+
 	/** The left bar's sections changed on another page. */
 	onSections(listener: (sections: unknown) => void): { dispose(): void } {
 		this.sectionListeners.add(listener);
@@ -85,6 +100,10 @@ export class EngineClient {
 			this.turnListeners.forEach(l => l(notice.roomId as string, notice.agentId as string, notice.turn as AgentEvent));
 		} else if (notice.event === 'running') {
 			this.runningListeners.forEach(l => l(notice.roomId as string, notice.running as boolean));
+		} else if (notice.event === 'hidden') {
+			this.hiddenListeners.forEach(l => l(notice.hidden as HiddenSessions));
+		} else if (notice.event === 'removed') {
+			this.removedListeners.forEach(l => l(notice.roomId as string));
 		} else if (notice.event === 'sections') {
 			this.sectionListeners.forEach(l => l(notice.sections));
 		} else if (notice.event === 'permission.done') {

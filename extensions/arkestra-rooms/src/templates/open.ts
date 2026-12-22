@@ -6,7 +6,7 @@
 import { copyFile, mkdir, stat } from 'node:fs/promises';
 import * as path from 'node:path';
 import type { TemplateRequest } from '../templateSpec';
-import { createWorkTrees } from './gitio';
+import { createWorkTrees, localRepo } from './gitio';
 import type { CodeState, ReviewState, TemplateState } from './types';
 
 /** `folder`: the room's own folder; `project`: the workspace a relative review source is read from. */
@@ -29,8 +29,9 @@ export async function templateState(req: TemplateRequest, roomId: string, folder
 	}
 	let code: CodeState | undefined;
 	if (req.code) {
-		const trees = await createWorkTrees(req.code.repo, req.code.base, roomId, { A: req.members.A.name, B: req.members.B.name });
-		code = { ...req.code, ...trees };
+		const place = await localRepo(req.code.repo, req.code.base);
+		const trees = await createWorkTrees(place.repo, place.base, roomId, { A: req.members.A.name, B: req.members.B.name });
+		code = { ...req.code, ...place, ...trees };
 	}
 	return {
 		type: req.type, members: req.members, folder, rounds: 0, max: req.max, briefed: {}, waiting: {},

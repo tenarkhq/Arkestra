@@ -5,6 +5,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import type { FormSpec } from './pageForm';
+import { githubRepo } from './templates/gitio';
 import type { Role } from './templates/signals';
 import { DEFAULT_MAX, type AuditState, type Member, type TemplateType } from './templates/types';
 
@@ -43,7 +44,7 @@ export interface TemplateFormStrings {
 	readonly reviewPrompt: string; readonly reviewSource: string; readonly reviewSourceHint: string;
 	readonly reviewer: string; readonly firstReviews: string; readonly secondReviews: string;
 	readonly strict: string; readonly strictAll: string; readonly strictMajor: string; readonly strictCritical: string;
-	readonly base: string; readonly noRepo: string;
+	readonly base: string; readonly repo: string; readonly repoHint: string; readonly noRepo: string;
 	readonly brief: string; readonly briefHint: string;
 	readonly coordinator: string; readonly firstCoordinates: string; readonly secondCoordinates: string;
 	readonly plan: string; readonly planNone: string; readonly planApprove: string;
@@ -56,10 +57,6 @@ export interface TemplateFormStrings {
 	readonly goal: string; readonly goalDoc: string; readonly goalApprove: string; readonly goalP0: string; readonly goalP1: string; readonly goalP2: string; readonly goalP3: string;
 	readonly auditTest: string;
 	/** Titles of the new room: `{0}` is the brief's first line, the scope or the base branch. */
-	readonly saveName: string; readonly saveHint: string; readonly saveOnly: string; readonly saveStart: string;
-	readonly schedule: string; readonly scheduleNone: string; readonly scheduleOnce: string; readonly scheduleDaily: string; readonly scheduleDays: string;
-	readonly days: string; readonly dayNames: readonly string[]; readonly date: string; readonly time: string; readonly nextStart: string;
-	readonly skip: string; readonly skipQuota: string; readonly skipQuotaDetail: string; readonly skipSame: string; readonly skipSameDetail: string;
 	readonly reviewTitle: string; readonly codingTitle: string; readonly auditTitle: string; readonly sinceTitle: string;
 }
 
@@ -70,34 +67,29 @@ export interface TemplateContext {
 	readonly preset?: readonly string[];
 	/** From a project view: the type and the task's link as the brief. */
 	readonly task?: { readonly type?: TemplateType; readonly brief?: string };
-	/** The workspace's git repository and its current branch; coding and audit need one. */
+	/** The workspace's git repository and its current branch: what the form offers first. */
 	readonly repo?: string;
+	/** The other repositories the threads already work in, offered while typing. */
+	readonly repos?: readonly string[];
 	readonly branch?: string;
-	/** Setups can be saved and scheduled (the room engine keeps them); `values`: a saved one's, to open it again. */
-	readonly saving?: { readonly values?: Readonly<Record<string, string>> };
+	/** Setups can be saved and scheduled (the room engine keeps them). */
+	readonly saving?: boolean;
 }
 
 const fill = (text: string, value: string) => text.replace('{0}', value);
 
-/** The last part of the form: a name keeps the setup, and a kept one can start by itself. */
-function saveFields(t: TemplateFormStrings): FormSpec['fields'] {
-	const timed = { field: 'schedule', in: ['once', 'daily', 'days'] };
+/** The last part: a name keeps the setup, and a kept one can start by itself (scheduleOf reads the values). */
+function saveFields(): FormSpec['fields'] {
+	const options = (...values: string[]) => values.map(value => ({ value, label: value }));
 	return [
-		{ kind: 'text', id: 'saveName', label: t.saveName, hint: t.saveHint, optional: true },
-		{
-			kind: 'choice', id: 'schedule', label: t.schedule, style: 'chips', options: [
-				{ value: 'none', label: t.scheduleNone }, { value: 'once', label: t.scheduleOnce }, { value: 'daily', label: t.scheduleDaily }, { value: 'days', label: t.scheduleDays },
-			],
-		},
-		{ kind: 'many', id: 'days', label: t.days, style: 'chips', value: '0', options: t.dayNames.map((label, i) => ({ value: String(i), label })), when: { field: 'schedule', in: ['days'] } },
-		{ kind: 'text', id: 'date', label: t.date, input: 'date', optional: true, when: { field: 'schedule', in: ['once'] } },
-		{ kind: 'text', id: 'time', label: t.time, input: 'time', value: '06:30', optional: true, when: timed },
-		{
-			kind: 'many', id: 'skip', label: t.skip, style: 'checks', value: 'quota,same', when: timed, options: [
-				{ value: 'quota', label: t.skipQuota, detail: t.skipQuotaDetail }, { value: 'same', label: t.skipSame, detail: t.skipSameDetail },
-			],
-		},
-		{ kind: 'note', id: 'next', label: t.nextStart, next: true, when: timed },
+		{ kind: 'text', id: 'saveName', label: '', optional: true },
+		{ kind: 'choice', id: 'schedule', label: '', options: options('none', 'once', 'daily', 'days') },
+		{ kind: 'many', id: 'days', label: '', options: options('0', '1', '2', '3', '4', '5', '6') },
+		{ kind: 'text', id: 'date', label: '', optional: true },
+		{ kind: 'text', id: 'time', label: '', optional: true },
+		{ kind: 'text', id: 'timeZone', label: '', optional: true },
+		{ kind: 'many', id: 'skip', label: '', options: options('quota', 'same') },
+		{ kind: 'text', id: 'saveOnly', label: '', optional: true },
 	];
 }
 
@@ -132,10 +124,9 @@ export function templateFormSpec(ctx: TemplateContext, t: TemplateFormStrings): 
 			{ kind: 'text', id: 'reviewSource', label: t.reviewSource, hint: t.reviewSourceHint, value: brief, optional: true, when: review },
 			{ kind: 'choice', id: 'reviewer', label: t.reviewer, when: review, options: [{ value: 'A', label: t.firstReviews }, { value: 'B', label: t.secondReviews }] },
 			{ kind: 'choice', id: 'strict', label: t.strict, when: review, options: [{ value: 'all', label: t.strictAll }, { value: 'major', label: t.strictMajor }, { value: 'critical', label: t.strictCritical }] },
-			// Coding and audit work in the workspace's repository.
-			...(ctx.repo
-				? [{ kind: 'text' as const, id: 'base', label: t.base, value: ctx.branch || 'main', when: repo }]
-				: [{ kind: 'note' as const, id: 'noRepo', label: t.noRepo, when: repo }]),
+			// Coding and audit work in a repository: a folder here, or a GitHub link Arkestra clones.
+			{ kind: 'text', id: 'repo', label: t.repo, hint: t.repoHint, value: ctx.repo ?? '', ...(ctx.repos?.length ? { suggestions: ctx.repos } : {}), when: repo },
+			{ kind: 'text', id: 'base', label: t.base, value: ctx.repo ? ctx.branch || 'main' : 'main', when: repo },
 			{ kind: 'textarea', id: 'brief', label: t.brief, hint: t.briefHint, value: brief, when: code },
 			{ kind: 'choice', id: 'coordinator', label: t.coordinator, when: code, options: [{ value: 'A', label: t.firstCoordinates }, { value: 'B', label: t.secondCoordinates }] },
 			{ kind: 'choice', id: 'plan', label: t.plan, when: code, options: [{ value: 'none', label: t.planNone }, { value: 'approve', label: t.planApprove }] },
@@ -152,12 +143,10 @@ export function templateFormSpec(ctx: TemplateContext, t: TemplateFormStrings): 
 				],
 			},
 			{ kind: 'text', id: 'auditTest', label: t.auditTest, hint: t.testHint, optional: true, when: { field: 'goal', in: ['approve', 'P0', 'P1', 'P2', 'P3'] } },
-			...(ctx.saving ? saveFields(t) : []),
+			...(ctx.saving ? saveFields() : []),
 		],
-		...(ctx.saving ? { also: { id: 'saveOnly', label: t.saveOnly, when: 'saveName', submit: t.saveStart } } : {}),
 	};
-	const saved = ctx.saving?.values;
-	return saved ? { ...spec, fields: spec.fields.map(f => f.kind !== 'note' && saved[f.id] !== undefined ? { ...f, value: saved[f.id] } : f) } : spec;
+	return spec;
 }
 
 /** The room asked for, from the form's checked values (readForm), or what is wrong and where. */
@@ -181,8 +170,9 @@ export function templateRequest(values: Readonly<Record<string, string>>, ctx: T
 		const strict = values.strict === 'major' || values.strict === 'critical' ? values.strict : 'all';
 		return { type, members, title: fill(t.reviewTitle, line(prompt)), max: DEFAULT_MAX.review, review: { reviewer: role(values.reviewer), prompt, ...(source ? { source } : {}), strict } };
 	}
-	if (!ctx.repo) {
-		return { field: 'noRepo', message: t.noRepo };
+	const repo = (values.repo ?? ctx.repo ?? '').trim();
+	if (!repo.startsWith('/') && !githubRepo(repo)) {
+		return { field: 'repo', message: t.noRepo };
 	}
 	const base = values.base || ctx.branch || 'main';
 	if (type === 'coding') {
@@ -191,7 +181,7 @@ export function templateRequest(values: Readonly<Record<string, string>>, ctx: T
 		const test = values.codeTest ?? '';
 		return {
 			type, members, title: fill(t.codingTitle, line(brief)), max: DEFAULT_MAX.coding,
-			code: { repo: ctx.repo, base, coordinator: role(values.coordinator), prompt: ref.prompt, ...(ref.issue ? { issue: ref.issue } : {}), plan: values.plan === 'approve' ? 'approve' : 'none', ...(test ? { test } : {}), verify: values.verify !== 'no' },
+			code: { repo, base, coordinator: role(values.coordinator), prompt: ref.prompt, ...(ref.issue ? { issue: ref.issue } : {}), plan: values.plan === 'approve' ? 'approve' : 'none', ...(test ? { test } : {}), verify: values.verify !== 'no' },
 		};
 	}
 	const auditors: 'both' | Role = values.auditors === 'A' || values.auditors === 'B' ? values.auditors : 'both';
@@ -204,7 +194,7 @@ export function templateRequest(values: Readonly<Record<string, string>>, ctx: T
 	const test = goal.goal === 'fix' ? values.auditTest ?? '' : '';
 	return {
 		type, members, title: fill(t.auditTitle, since ? fill(t.sinceTitle, since) : base), max: DEFAULT_MAX.audit,
-		code: { repo: ctx.repo, base, coordinator: lead, prompt: '', plan: 'none', verify: true, ...(test ? { test } : {}) },
+		code: { repo, base, coordinator: lead, prompt: '', plan: 'none', verify: true, ...(test ? { test } : {}) },
 		audit: { auditors, lead, ...(since ? { since } : {}), ...(focus ? { focus } : {}), ...goal },
 	};
 }

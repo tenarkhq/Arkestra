@@ -57,6 +57,7 @@ export interface SidebarModel {
 
 export interface SidebarStrings {
 	readonly newChat: string;
+	readonly templates: string;
 	readonly search: string;
 	readonly searchPlaceholder: string;
 	readonly boards: string;
@@ -99,7 +100,7 @@ export interface SidebarStrings {
 /** What the page sends back. */
 export type SidebarMessage =
 	| { type: 'ready' }
-	| { type: 'nav'; item: 'newChat' | 'boards' | 'artifacts' | 'machines' }
+	| { type: 'nav'; item: 'newChat' | 'templates' | 'boards' | 'artifacts' | 'machines' }
 	| { type: 'open'; key: string }
 	| { type: 'thread'; action: 'pin' | 'unpin' | 'rename' | 'archive' | 'unarchive' | 'delete' | 'beside'; id: string; name?: string }
 	| { type: 'move'; id: string; section: string | null }
@@ -110,6 +111,7 @@ export type SidebarMessage =
 
 const ICONS = {
 	plus: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 3v10M3 8h10"/></svg>',
+	template: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="2.5" width="12" height="4" rx="1"/><rect x="2" y="9" width="5" height="4.5" rx="1"/><rect x="9" y="9" width="5" height="4.5" rx="1"/></svg>',
 	search: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg>',
 	board: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="3" width="3.5" height="10" rx="1"/><rect x="6.5" y="3" width="3.5" height="7" rx="1"/><rect x="11" y="3" width="3" height="5" rx="1"/></svg>',
 	artifact: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/></svg>',
@@ -229,6 +231,7 @@ export function sidebarHtml(nonce: string, s: SidebarStrings, fonts?: PageFonts)
 </style></head><body>
 <div id="nav">
 	${nav('newChat', ICONS.plus, s.newChat)}
+	${nav('templates', ICONS.template, s.templates)}
 	${nav('search', ICONS.search, s.search, `<input class="q" type="text" spellcheck="false" placeholder="${esc(s.searchPlaceholder)}" aria-label="${esc(s.search)}">`)}
 	${nav('boards', ICONS.board, s.boards)}
 	${nav('artifacts', ICONS.artifact, s.artifacts)}
@@ -595,8 +598,7 @@ export function sidebarHtml(nonce: string, s: SidebarStrings, fonts?: PageFonts)
 			...(r.archived ? [] : [{ label: r.pinned ? S.unpin : S.pin, run: act(r.pinned ? 'unpin' : 'pin') }]),
 			{ label: S.rename, run: () => editName(it, r.title, name => post({ type: 'thread', action: 'rename', id: r.id, name })) },
 			{ label: r.archived ? S.restore : S.archive, run: act(r.archived ? 'unarchive' : 'archive') },
-			// A session no thread continues yet stays on its machine: nothing here to delete.
-			...(r.kind === 'thread' ? [{ label: S.delete, danger: true, run: act('delete') }] : []),
+			{ label: S.delete, danger: true, run: act('delete') },
 		];
 		const moveTo = () => [
 			{ label: '‹ ' + S.moveTo, back: true, sub: main },

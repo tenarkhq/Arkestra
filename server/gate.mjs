@@ -162,7 +162,7 @@ function followEngine(socketPath) {
 }
 
 // What the phone page may ask of the engine; everything else stays between the engine and the editor's pages.
-const PHONE_METHODS = /^(phone\.(home|thread|open|say|stop|new|template|options)|permission\.answer)$/;
+const PHONE_METHODS = /^(phone\.(home|thread|open|say|stop|new|template|options|delete|setup)|permission\.answer)$/;
 const PHONE = /iPhone|iPod|Android.+Mobile/;
 const MAX_FILES_BODY = 80 * 1024 * 1024;
 

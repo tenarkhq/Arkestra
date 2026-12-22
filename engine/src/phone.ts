@@ -11,14 +11,15 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ActivityBoard } from '../../extensions/arkestra-rooms/src/activity';
 import type { Agent, AgentEvent, AgentRegistry, ExistingSession } from '../../extensions/arkestra-rooms/src/agent';
 import { attachmentName } from '../../extensions/arkestra-rooms/src/images';
-import { agentGroups, rowState, type AgentListing, type GroupItem } from '../../extensions/arkestra-rooms/src/leftBar';
+import { agentGroups, rowState, withoutHidden, type AgentListing, type GroupItem, type HiddenSessions } from '../../extensions/arkestra-rooms/src/leftBar';
 import { importedRoomState, newRoomState, type Room, type RoomState } from '../../extensions/arkestra-rooms/src/room';
 import { matches, parseSections } from '../../extensions/arkestra-rooms/src/sections';
 import { SessionFollow } from '../../extensions/arkestra-rooms/src/sessionFollow';
 import { agentKind } from '../../extensions/arkestra-rooms/src/sessionHome';
 import { stepParts, stepsLabel } from '../../extensions/arkestra-rooms/src/steps';
 import { briefReference, type TemplateRequest } from '../../extensions/arkestra-rooms/src/templateSpec';
-import { git, repoRoot } from '../../extensions/arkestra-rooms/src/templates/gitio';
+import { nextRun, type Setup } from '../../extensions/arkestra-rooms/src/templates/schedule';
+import { git, githubRepo, repoRoot } from '../../extensions/arkestra-rooms/src/templates/gitio';
 import { DEFAULT_MAX, type TemplateType } from '../../extensions/arkestra-rooms/src/templates/types';
 import { userWords } from '../../extensions/arkestra-rooms/src/threadModel';
 import { renderMarkdown } from '../../extensions/arkestra-rooms/src/threadHtml';
@@ -43,6 +44,11 @@ export interface PhoneHost {
 	openTemplate(req: TemplateRequest, project: string | undefined): Promise<string>;
 	sections(): unknown;
 	questions(): readonly Question[];
+	/** The sessions deleted from the lists. */
+	hidden(): HiddenSessions;
+	remove(roomId: string): Promise<void>;
+	setups(): readonly Setup[];
+	runSetup(id: string): Promise<string>;
 	/** The folder an agent on this machine works in. */
 	cwd(agentId: string): string | undefined;
 	/** A room's own folder (attachments, a template's documents). */
@@ -84,6 +90,12 @@ export class Phone {
 		}
 	}
 
+	/** A deleted room: nothing of it is followed or kept. */
+	forget(roomId: string): void {
+		this.follow.detach(roomId);
+		this.live.delete(roomId);
+	}
+
 	async call(method: string, p: any): Promise<unknown> {
 		switch (method) {
 			case 'phone.home': return await this.home(String(p?.query ?? '').slice(0, 200));
@@ -94,6 +106,8 @@ export class Phone {
 			case 'phone.new': return await this.start(String(p.agentId), String(p.text ?? ''), p.files);
 			case 'phone.template': return await this.template(p);
 			case 'phone.options': return await this.options();
+			case 'phone.delete': await this.host.remove(String(p.id)); return true;
+			case 'phone.setup': return await this.host.runSetup(String(p.id));
 		}
 		throw new Error(`unknown method: ${method}`);
 	}
@@ -123,7 +137,7 @@ export class Phone {
 				.then(sessions => { this.listings.set(agent.id, { at: Date.now(), sessions }); this.changed(); }, () => { this.listings.set(agent.id, { at: Date.now(), sessions: had?.sessions ?? [] }); })
 				.finally(() => this.reading.delete(agent.id)));
 		}
-		return [...this.listings].filter(([id]) => this.host.registry.get(id)).map(([agentId, l]) => ({ agentId, sessions: l.sessions.filter(s => !s.parent && !s.parentHost) }));
+		return [...this.listings].filter(([id]) => this.host.registry.get(id)).map(([agentId, l]) => ({ agentId, sessions: withoutHidden(agentId, l.sessions, this.host.hidden()).filter(s => !s.parent && !s.parentHost) }));
 	}
 
 	private async home(query: string): Promise<unknown> {
@@ -283,7 +297,9 @@ export class Phone {
 		const roots = await Promise.all([...folders].slice(0, 40).map(f => repoRoot(f).catch(() => undefined)));
 		return {
 			agents: entries.map(e => ({ id: e.agent.id, name: e.agent.name, remote: e.agent.id.includes('@'), ready: e.readiness.ready, ...(e.readiness.reason ? { reason: e.readiness.reason } : {}) })),
-			repos: [...new Set(roots.filter((r): r is string => !!r))].sort(),
+			// A work tree of a room is not a repository to start from.
+			repos: [...new Set(roots.filter((r): r is string => !!r && !r.includes(`${path.sep}.arkestra${path.sep}`)))].sort(),
+			setups: this.host.setups().map(s => ({ id: s.id, name: s.name, type: s.request.type, ...(s.request.code ? { repo: githubRepo(s.request.code.repo) ?? path.basename(s.request.code.repo) } : {}), next: s.schedule ? nextRun(s.schedule, Date.now()) : null })),
 		};
 	}
 
@@ -303,15 +319,18 @@ export class Phone {
 		if (type === 'review') {
 			return await this.host.openTemplate({ type, members, title: title + line, max: DEFAULT_MAX.review, review: { reviewer: 'A', prompt: text, strict: 'all' } }, this.host.cwd(b.id));
 		}
-		const repo = await repoRoot(String(p.repo ?? '')).catch(() => undefined);
+		// A GitHub link is cloned when the room opens; its base is then the repository's own default branch.
+		const link = githubRepo(String(p.repo ?? ''));
+		const repo = link ? `https://github.com/${link}` : await repoRoot(String(p.repo ?? '')).catch(() => undefined);
 		if (!repo) {
 			throw new Error('no repository');
 		}
-		const base = (await git(repo, ['rev-parse', '--abbrev-ref', 'HEAD'])).out.trim() || 'main';
+		const base = link ? '' : (await git(repo, ['rev-parse', '--abbrev-ref', 'HEAD'])).out.trim() || 'main';
+		const project = link ? undefined : repo;
 		if (type === 'audit') {
-			return await this.host.openTemplate({ type, members, title: title + path.basename(repo), max: DEFAULT_MAX.audit, code: { repo, base, coordinator: 'A', prompt: '', plan: 'none', verify: true }, audit: { auditors: 'both', lead: 'A', goal: 'doc', ...(text ? { focus: text } : {}) } }, repo);
+			return await this.host.openTemplate({ type, members, title: title + path.basename(repo), max: DEFAULT_MAX.audit, code: { repo, base, coordinator: 'A', prompt: '', plan: 'none', verify: true }, audit: { auditors: 'both', lead: 'A', goal: 'doc', ...(text ? { focus: text } : {}) } }, project);
 		}
 		const ref = briefReference(text);
-		return await this.host.openTemplate({ type, members, title: title + line, max: DEFAULT_MAX.coding, code: { repo, base, coordinator: 'A', prompt: ref.prompt, ...(ref.issue ? { issue: ref.issue } : {}), plan: 'approve', verify: true } }, repo);
+		return await this.host.openTemplate({ type, members, title: title + line, max: DEFAULT_MAX.coding, code: { repo, base, coordinator: 'A', prompt: ref.prompt, ...(ref.issue ? { issue: ref.issue } : {}), plan: 'approve', verify: true } }, project);
 	}
 }

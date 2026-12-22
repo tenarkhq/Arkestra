@@ -39,7 +39,7 @@ import { TemplateRun, type RunHandle } from './templates/run';
 import { matches, type Section } from './sections';
 import type { Role } from './templates/signals';
 import { ROOM_ID_KEY, ROOM_SCHEME, historyTurns, projectName, roomIdFromHistory, roomIdFromSessionPath, summarize, titleFrom, type ProjectThreads, type ThreadSummary } from './threads';
-import { rowState, type RowState } from './leftBar';
+import { rowState, type RowState, hiddenKey, withoutHidden, type HiddenSessions } from './leftBar';
 import { ThreadViews } from './threadView';
 import { DetailsView } from './detailsView';
 import { LiveTurns, machineOf as machineOfAgent } from './threadModel';
@@ -73,6 +73,9 @@ export type { ThreadListItem, ThreadSnapshot };
 export type { TaskRoom };
 
 const ACTIVE_ROOM = 'arkestra.rooms.active';
+const HIDDEN_SESSIONS = 'arkestra.rooms.hiddenSessions';
+
+const SESSION_STAYS = () => vscode.l10n.t('The CLI’s own history file stays on its machine. If the session goes on there, it shows here again.');
 
 /** Room lines for Plan mode; the agents read them as instructions (kept in Hungarian, like the room briefings). */
 const PLAN_ON = 'Plan mód: mostantól csak tervezünk. Olvashatjátok a kódot, de semmit ne módosítsatok: fájlt ne írjatok, módosító parancsot ne futtassatok. A válasz egy lépésekre bontott terv (mit, melyik fájlban, milyen sorrendben, hogyan ellenőrizzük); ha valami eldöntendő, kérdezzétek meg. A végrehajtás a felhasználó jóváhagyására indul.';
@@ -249,7 +252,17 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 			return error instanceof Error ? error.message : String(error);
 		}
 	};
-	const listedSessions = async (agent: Agent, fresh = false): Promise<readonly ListedSession[]> => {
+	// The sessions deleted from the lists: with the room engine one list for every page, else this window's own.
+	let hiddenSessions: HiddenSessions = (engine ? await engine.request<HiddenSessions>('sessions.hidden').catch(() => undefined) : context.globalState.get<HiddenSessions>(HIDDEN_SESSIONS)) ?? {};
+	const hideSessions = async (keys: readonly string[]): Promise<void> => {
+		if (!keys.length) {
+			return;
+		}
+		hiddenSessions = { ...hiddenSessions, ...Object.fromEntries(keys.map(k => [k, Date.now() + 5_000])) };
+		await (engine ? engine.request('sessions.hide', { keys }) : context.globalState.update(HIDDEN_SESSIONS, hiddenSessions));
+	};
+	const listedSessions = async (agent: Agent, fresh = false): Promise<readonly ListedSession[]> => withoutHidden(agent.id, await everySession(agent, fresh), hiddenSessions);
+	const everySession = async (agent: Agent, fresh: boolean): Promise<readonly ListedSession[]> => {
 		const read = await sessionsOf(agent, fresh);
 		for (const session of read) {
 			if (session.bridge) {
@@ -1242,6 +1255,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 		await threads.open(room.id);
 	};
 	const templatePage = new TemplateFormPage(registry, startTemplateRoom, engine ? {
+		repos: async () => (await engine.request<{ repos: string[] }>('phone.options', {})).repos,
 		list: () => engine.request('setups.list'),
 		save: async setup => { await engine.request('setups.save', { setup }); },
 		remove: async id => { await engine.request('setups.delete', { id }); },
@@ -1268,6 +1282,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 			pinnedArtifacts: () => gallery.pinnedArtifacts(),
 			machineSessions: () => sessionAgents().map(a => ({ id: a.id, name: a.name, sessions: (fresh?: boolean) => listedSessions(a, fresh) })),
 			adoptSession: (agentId, session) => adoptSession(agentId, session, false),
+			hidden: () => hiddenSessions,
 			refreshSessions: () => sessionLists.clear(),
 			...(engine ? { sectionStore: { get: () => sharedSections, set: async (list: readonly Section[]) => { sharedSections = list; await engine.request('sections.set', { sections: list }); } } } : {}),
 			textHits: async query => new Set((await store.list()).map(s => loaded.get(s.id)?.state ?? s)
@@ -1374,7 +1389,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 				return;
 			}
 			const yes = vscode.l10n.t('Delete');
-			const answer = await vscode.window.showWarningMessage(vscode.l10n.t('Delete the thread “{0}” for good? Its messages cannot be brought back.', room.state.title), { modal: true }, yes);
+			const sessions = Object.entries(room.state.adopted ?? {}).map(([agentId, a]) => hiddenKey(agentId, a.session));
+			const answer = await vscode.window.showWarningMessage(vscode.l10n.t('Delete the thread “{0}” for good? Its messages cannot be brought back.', room.state.title), { modal: true, ...(sessions.length ? { detail: SESSION_STAYS() } : {}) }, yes);
 			if (answer !== yes) {
 				return;
 			}
@@ -1394,7 +1410,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 				currentChanged.fire();
 			}
 			await store.remove(room.id);
+			await hideSessions(sessions);
 			refreshThreads();
+		}),
+		// A CLI session no thread continues: it goes from the list; its file stays where the CLI keeps it.
+		vscode.commands.registerCommand('arkestra.rooms.deleteSession', async (agentId: unknown, session: ExistingSession | undefined) => {
+			const yes = vscode.l10n.t('Delete');
+			if (typeof agentId === 'string' && session && await vscode.window.showWarningMessage(vscode.l10n.t('Delete “{0}” from the list?', session.title), { modal: true, detail: SESSION_STAYS() }, yes) === yes) {
+				await hideSessions([hiddenKey(agentId, session.id)]);
+				refreshThreads();
+			}
 		}),
 		vscode.commands.registerCommand('arkestra.rooms.rename', async (arg: unknown, name?: unknown) => {
 			// The left bar renames in place and passes the new name.
@@ -1519,6 +1544,24 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 		engine.hooks.set('hook.afterTurn', async p => { await loaded.get(p.roomId)?.afterTurn?.(agentOf(p.agentId), p.reply); });
 		context.subscriptions.push(new vscode.Disposable(engine.onSections(list => {
 			sharedSections = list ?? undefined;
+			refreshThreadsLater();
+		}).dispose));
+		context.subscriptions.push(new vscode.Disposable(engine.onHidden(list => {
+			hiddenSessions = list;
+			refreshThreadsLater();
+		}).dispose));
+		// Deleted on another page or the phone: this page lets go of it too.
+		context.subscriptions.push(new vscode.Disposable(engine.onRemoved(id => {
+			threads.close(id);
+			(runs.get(id) as { dispose?(): void } | undefined)?.dispose?.();
+			runs.delete(id);
+			loaded.delete(id);
+			follow.detach(id);
+			if (current?.id === id) {
+				current = undefined;
+				void context.globalState.update(ACTIVE_ROOM, undefined);
+				currentChanged.fire();
+			}
 			refreshThreadsLater();
 		}).dispose));
 		// Every page shows a permission question; the first answer counts, and the others let go of theirs.
