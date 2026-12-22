@@ -24,10 +24,20 @@ Extension (each page):
 JSON lines over a unix socket in a folder only the account can open (`$XDG_RUNTIME_DIR/arkestra/engine.sock`
 or `ARKESTRA_ENGINE_SOCKET`). Requests `{ id, method, params }`, answers `{ id, result | error }`,
 notifications `{ event, ... }`:
-- `room` (a room's full state after a change), `turn` (one live turn event), `agents` (the registry changed);
-- methods mirror `Room` and `Agent`: `rooms.list`, `room.get`, `room.create`, `room.say`, `room.stop`,
-  `room.invite`, `room.remove`, `room.post`, `room.update` (the fields the views change), `agent.call`
-  (readiness, choices, sessions, quota, ...), `config.set` (settings and secrets of the adapters).
+- `room` (a room's full state after a change), `removed`, `turn` (one live turn event), `running` (a room
+  started or stopped working), `template` (a template run's event, with `busy` and `paused`), `attention`
+  (an agent asks a permission question), `setups` (the saved setups changed);
+- room methods mirror `Room`: `rooms.list`, `rooms.running`, `room.get`, `room.create`, `room.update` (the
+  fields the views change; a template's state stays the engine's), `room.delete`, `room.say`, `room.turnOf`,
+  `room.stop`, `room.invite`, `room.remove`, `room.post`, `room.addUser`, `room.followed`, `room.produce`;
+- template rooms run here: `template.start`, `template.word` (the user's message, `/continue`, `/approve`),
+  `template.pause`, `template.status`; saved setups and their schedule: `setups.list`, `setups.save`,
+  `setups.delete`, `setups.run`;
+- `config.set` (an adapter's agents; kept on disk without keys or environment, so the agents are there with no
+  page open); `peer.observe` (a connection that only follows the news, like the gate's push: never asked hooks).
+- The engine asks the page that started a turn, or another open page, through hooks: `hook.shared`,
+  `hook.forAgent`, `hook.afterTurn`, `hook.permission`. With no page open a hook gets no answer: the turn goes on
+  without shared memory, and a permission question is not granted.
 
 ## Steps
 
