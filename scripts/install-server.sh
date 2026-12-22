@@ -92,7 +92,9 @@ cp -a "${SOURCE}" ${OPT}/editor.new
 chown -R root:root ${OPT}/editor.new
 install -d -m 755 ${OPT}/gate.new
 cp -a "${ROOT}/server/gate.mjs" "${ROOT}/server/auth.mjs" "${ROOT}/server/auth-store.mjs" \
-  "${ROOT}/server/auth-setup.mjs" "${ROOT}/server/push.mjs" "${ROOT}/server/login" ${OPT}/gate.new/
+  "${ROOT}/server/auth-setup.mjs" "${ROOT}/server/push.mjs" "${ROOT}/server/login" "${ROOT}/server/m" ${OPT}/gate.new/
+mkdir -p ${OPT}/gate.new/m/fonts
+cp "${ROOT}"/extensions/arkestra-rooms/media/fonts/* ${OPT}/gate.new/m/fonts/
 chown -R root:root ${OPT}/gate.new
 
 # 5. Settings (kept on update).

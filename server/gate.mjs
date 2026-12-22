@@ -37,6 +37,7 @@ const SECURE = ORIGIN.startsWith("https:");
 const COOKIE = "arkestra_session";
 const BASE = "/_arkestra";
 const PAGE_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "login");
+const PHONE_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "m");
 const MAX_BODY = 64 * 1024;
 const LOOPBACK = new Set(["127.0.0.1", "::1", "localhost"]);
 // The webview frame's own program files (VS Code's pre/ folder: the frame page and its service worker). They hold
@@ -66,13 +67,20 @@ const storageSecret = await loadOrCreateSecret(KEY_FILE);
 // ---- push: the devices that asked for notices, and the room engine's news that becomes one
 const push = new PushHub({ file: path.join(path.dirname(AUTH_FILE), "push.json"), subject: ORIGIN, onError: (err) => console.error(`Arkestra gate: ${err.message}`) });
 try { await push.load(); } catch (err) { console.error(`Arkestra gate: notifications unavailable: ${err.message}`); }
-followEngine(process.env.ARKESTRA_ENGINE_SOCKET);
+// The open phone pages (server-sent events): each hears that something changed and asks for what it shows.
+const listeners = new Set();
+const engine = followEngine(process.env.ARKESTRA_ENGINE_SOCKET);
+setInterval(() => { for (const res of listeners) res.write(": alive\n\n"); }, 25_000).unref();
 
 // The notices' own words, in the install's language (ARKESTRA_LANG: en, hu).
 const TEXT = { en: { turnDone: "The agents finished their turn." }, hu: { turnDone: "Az ügynökök befejezték a kört." } }[process.env.ARKESTRA_LANG === "hu" ? "hu" : "en"];
 
 function followEngine(socketPath) {
-  if (!socketPath) return;
+  const unreachable = () => Promise.reject(Object.assign(new Error("engine unavailable"), { status: 502 }));
+  if (!socketPath) return { request: unreachable };
+  let live = null;
+  let nextId = 10;
+  const waiting = new Map();
   const rooms = new Map();
   const title = (id) => rooms.get(id)?.title || "Arkestra";
   // One notice per room and kind until the user writes in that room again (as 2ARK did).
@@ -84,6 +92,10 @@ function followEngine(socketPath) {
   };
   const wrote = (state) => state.messages?.at(-1)?.author?.kind === "user";
   const onNotice = (n) => {
+    const news = JSON.stringify({ event: n.event, room: n.roomId ?? n.state?.id ?? null });
+    for (const res of listeners) res.write(`data: ${news}\n\n`);
+    // An answered question makes room for the next one's push.
+    if (n.event === "permission.done") told.delete(`${n.roomId}\nwait`);
     if (n.event === "room" && n.state?.id) {
       rooms.set(n.state.id, n.state);
       if (wrote(n.state)) for (const kind of PUSH_KINDS) told.delete(`${n.state.id}\n${kind}`);
@@ -105,6 +117,7 @@ function followEngine(socketPath) {
     let buffer = "";
     socket.setEncoding("utf8");
     socket.on("connect", () => {
+      live = socket;
       // Only a follower: the engine asks the open pages, never the gate, what a turn needs.
       socket.write(`${JSON.stringify({ id: 2, method: "peer.observe" })}\n`);
       socket.write(`${JSON.stringify({ id: 1, method: "rooms.list" })}\n`);
@@ -117,16 +130,41 @@ function followEngine(socketPath) {
         buffer = buffer.slice(at + 1);
         let m;
         try { m = JSON.parse(line); } catch { continue; }
-        if (m.id === 1 && Array.isArray(m.result)) for (const state of m.result) rooms.set(state.id, state);
+        const call = m.event || m.method ? undefined : waiting.get(m.id);
+        if (call) {
+          waiting.delete(m.id);
+          "error" in m ? call.reject(Object.assign(new Error(String(m.error)), { status: 409 })) : call.resolve(m.result);
+        }
+        else if (m.id === 1 && Array.isArray(m.result)) for (const state of m.result) rooms.set(state.id, state);
         else if (m.method) socket.write(`${JSON.stringify({ id: m.id, error: "the gate answers no hooks" })}\n`);
         else if (m.event) onNotice(m);
       }
     });
     socket.on("error", () => socket.destroy());
-    socket.on("close", () => setTimeout(open, 5000).unref());
+    socket.on("close", () => {
+      if (live === socket) live = null;
+      for (const call of waiting.values()) call.reject(Object.assign(new Error("engine unavailable"), { status: 502 }));
+      waiting.clear();
+      setTimeout(open, 5000).unref();
+    });
   };
   open();
+  return {
+    request(method, params) {
+      if (!live) return unreachable();
+      const id = nextId++;
+      return new Promise((resolve, reject) => {
+        waiting.set(id, { resolve, reject });
+        live.write(`${JSON.stringify({ id, method, params })}\n`);
+      });
+    },
+  };
 }
+
+// What the phone page may ask of the engine; everything else stays between the engine and the editor's pages.
+const PHONE_METHODS = /^(phone\.(home|thread|open|say|stop|new|template|options)|permission\.answer)$/;
+const PHONE = /iPhone|iPod|Android.+Mobile/;
+const MAX_FILES_BODY = 80 * 1024 * 1024;
 
 async function loadOrCreateSecret(file) {
   try {
@@ -170,12 +208,12 @@ function send(res, status, body, headers = {}) {
   res.end(data);
 }
 
-async function readJson(req) {
+async function readJson(req, max = MAX_BODY) {
   let size = 0;
   const chunks = [];
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > MAX_BODY) throw Object.assign(new Error("too large"), { status: 413 });
+    if (size > max) throw Object.assign(new Error("too large"), { status: 413 });
     chunks.push(chunk);
   }
   try {
@@ -191,14 +229,14 @@ function login(res, username, status, body) {
 }
 
 // The login page's files: plain names in server/login and its fonts folder, nothing else.
-const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".woff2": "font/woff2" };
-async function page(res, rel) {
+const TYPES = { ".webmanifest": "application/manifest+json", ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".woff2": "font/woff2" };
+async function page(res, rel, dir = PAGE_DIR) {
   const name = rel === "/" ? "index.html" : rel.slice(1);
   const type = TYPES[path.extname(name)];
   if (!type || !/^(fonts\/)?[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name)) return send(res, 404, { error: "not found" });
   try {
-    const data = await readFile(path.join(PAGE_DIR, name));
-    res.writeHead(200, { "Content-Type": type, "Cache-Control": "no-cache", "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'", "X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff" });
+    const data = await readFile(path.join(dir, name));
+    res.writeHead(200, { "Content-Type": type, "Cache-Control": "no-cache", "Content-Security-Policy": "default-src 'self'; img-src 'self' data: blob:; frame-ancestors 'none'", "X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff" });
     res.end(data);
   } catch {
     send(res, 404, { error: "not found" });
@@ -217,8 +255,30 @@ async function gateRoute(req, res, url, token, session) {
     await page(res, rel);
     return true;
   }
+  // The phone page: the same rooms without the editor. Without a session it goes to the login like the editor does.
+  if (req.method === "GET" && (url.pathname === `${BASE}/m` || url.pathname.startsWith(`${BASE}/m/`))) {
+    if (!session) {
+      res.writeHead(302, { Location: `${BASE}/login/`, "Cache-Control": "no-store" });
+      return res.end(), true;
+    }
+    if (url.pathname === `${BASE}/m`) {
+      res.writeHead(301, { Location: `${BASE}/m/` });
+      return res.end(), true;
+    }
+    await page(res, url.pathname.slice(`${BASE}/m`.length), PHONE_DIR);
+    return true;
+  }
   if (!url.pathname.startsWith(`${BASE}/`)) return false;
-  if (req.method === "GET" && route === "/state") return send(res, 200, publicState(auth, session)), true;
+  if (req.method === "GET" && route === "/events") {
+    if (!session) return send(res, 401, { error: "login required" }), true;
+    res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store", "X-Accel-Buffering": "no" });
+    res.write("retry: 3000\n\n");
+    track(token, req.socket);
+    listeners.add(res);
+    res.on("close", () => listeners.delete(res));
+    return true;
+  }
+  if (req.method === "GET" && route === "/state") return send(res, 200, { ...publicState(auth, session), lang: process.env.ARKESTRA_LANG === "hu" ? "hu" : "en" }), true;
   if (req.method === "GET" && route.startsWith("/push/")) {
     if (!session) return send(res, 401, { error: "login required" }), true;
     if (route === "/push/key") return send(res, 200, { publicKey: push.publicKey ?? null, kinds: PUSH_KINDS }), true;
@@ -252,6 +312,15 @@ async function gateRoute(req, res, url, token, session) {
     }
   }
   if (!session) return send(res, 401, { error: "login required" }), true;
+  if (route === "/call") {
+    const body = await readJson(req, MAX_FILES_BODY);
+    if (!PHONE_METHODS.test(String(body.method))) return send(res, 400, { error: "unknown method" }), true;
+    try {
+      return send(res, 200, { result: await engine.request(body.method, body.params ?? {}) ?? null }), true;
+    } catch (err) {
+      return send(res, err.status ?? 500, { error: err.message }), true;
+    }
+  }
   if (route === "/key") {
     // Per account: the same key in every browser of the account, never stored in one.
     return send(res, 200, createHmac("sha256", storageSecret).update(`storage:${session.username}`).digest()), true;
@@ -308,6 +377,11 @@ const server = createServer(async (req, res) => {
         return res.end();
       }
       return send(res, 401, { error: "login required" });
+    }
+    // The editor is not made for a phone: its address there is the phone page.
+    if (session && req.method === "GET" && url.pathname === "/" && PHONE.test(String(req.headers["user-agent"] ?? ""))) {
+      res.writeHead(302, { Location: `${BASE}/m/`, "Cache-Control": "no-store" });
+      return res.end();
     }
     if (session) track(token, req.socket);
     const upstream = request({ socketPath: SOCKET, method: req.method, path: req.url, headers: req.headers }, (answer) => {

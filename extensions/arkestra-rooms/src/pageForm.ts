@@ -33,6 +33,8 @@ export interface TextField extends FieldBase {
 	readonly placeholder?: string;
 	/** Empty is allowed. */
 	readonly optional?: boolean;
+	/** The browser's own picker for a time or a date. */
+	readonly input?: 'time' | 'date';
 	/** Offered while typing (a datalist); anything else may be typed too. */
 	readonly suggestions?: readonly string[];
 }
@@ -41,16 +43,27 @@ export interface ChoiceField extends FieldBase {
 	readonly kind: 'choice';
 	readonly options: readonly FormOption[];
 	readonly value?: string;
-	/** `list`: rows with a check (the default); `select`: a drop-down. */
-	readonly style?: 'list' | 'select';
+	/** `list`: rows with a check (the default); `select`: a drop-down; `chips`: a few short ones in a row. */
+	readonly style?: 'list' | 'select' | 'chips';
+}
+
+/** Several of a few short options (weekdays, skip rules): the values chosen, comma separated. */
+export interface ManyField extends FieldBase {
+	readonly kind: 'many';
+	readonly options: readonly FormOption[];
+	readonly value?: string;
+	/** `chips`: short toggles in a row; `checks`: a check box with its line per option. */
+	readonly style: 'chips' | 'checks';
 }
 
 /** A line of text between the fields. */
 export interface NoteField extends FieldBase {
 	readonly kind: 'note';
+	/** The label's `{0}` is the next start by the form's schedule fields, kept current by the page. */
+	readonly next?: boolean;
 }
 
-export type FormField = TextField | ChoiceField | NoteField;
+export type FormField = TextField | ChoiceField | ManyField | NoteField;
 
 export interface FormSpec {
 	readonly id: string;
@@ -59,6 +72,11 @@ export interface FormSpec {
 	readonly fields: readonly FormField[];
 	readonly submit: string;
 	readonly cancel?: string;
+	/**
+	 * A second way to submit, while the field `when` is filled in: its button sends `id` = '1' with the values,
+	 * and the main button is called `submit` then. The page's time zone comes along as `timeZone`.
+	 */
+	readonly also?: { readonly id: string; readonly label: string; readonly when: string; readonly submit: string };
 	/** The submit button removes or overwrites something. */
 	readonly danger?: boolean;
 }
@@ -115,10 +133,21 @@ export function readForm(spec: FormSpec, raw: unknown, required: string): FormRe
 			if (!field.options.some(o => o.value === value)) {
 				return { ok: false, field: field.id, message: required };
 			}
+		} else if (field.kind === 'many') {
+			out[field.id] = field.options.map(o => o.value).filter(v => value.split(',').includes(v)).join(',');
+			continue;
 		} else if (!value && !field.optional) {
 			return { ok: false, field: field.id, message: required };
 		}
 		out[field.id] = value;
+	}
+	if (spec.also) {
+		if (given[spec.also.id] === '1') {
+			out[spec.also.id] = '1';
+		}
+		if (typeof given.timeZone === 'string' && /^[\w+/-]{1,60}$/.test(given.timeZone)) {
+			out.timeZone = given.timeZone;
+		}
 	}
 	return { ok: true, values: out };
 }
@@ -218,7 +247,12 @@ function fieldHtml(spec: FormSpec, field: FormField): string {
 	const hint = field.hint ? `<small class="fh">${esc(field.hint)}</small>` : '';
 	const err = `<small class="fe" data-error="${esc(field.id)}" role="alert"></small>`;
 	if (field.kind === 'note') {
-		return `<div class="fn"${whenAttr(field)}>${esc(field.label)}</div>`;
+		return `<div class="fn"${whenAttr(field)}${field.next ? ` data-next="${esc(field.label)}"` : ''}>${field.next ? '' : esc(field.label)}</div>`;
+	}
+	if (field.kind === 'many') {
+		const on = initial(field).split(',');
+		const items = field.options.map(o => `<button type="button" class="fm${on.includes(o.value) ? ' on' : ''}" role="checkbox" aria-checked="${on.includes(o.value)}" data-value="${esc(o.value)}">${field.style === 'checks' ? '<span class="fk"></span>' : ''}<span class="ml"><span>${esc(o.label)}</span>${o.detail ? `<small>${esc(o.detail)}</small>` : ''}</span></button>`).join('');
+		return `<div class="ff" data-field="${esc(field.id)}" data-many="${esc(initial(field))}"${whenAttr(field)}><span class="fl">${esc(field.label)}</span><div class="fms ${field.style}">${items}</div>${hint}${err}</div>`;
 	}
 	if (field.kind === 'choice') {
 		const value = initial(field);
@@ -232,13 +266,13 @@ function fieldHtml(spec: FormSpec, field: FormField): string {
 			const tpl = /\{@[\w-]+\}/.test(o.label) ? ` data-tpl="${esc(o.label)}"` : '';
 			return `<button type="button" class="fo${on ? ' on' : ''}" role="radio" aria-checked="${on}" data-value="${esc(o.value)}"><span class="fd"></span><span class="ml"><span class="mt"${tpl}>${esc(fillLabel(spec, o.label))}</span>${o.detail ? `<small>${esc(o.detail)}</small>` : ''}</span></button>`;
 		}).join('');
-		return `<div class="ff" data-field="${esc(field.id)}" data-choice="${esc(value)}"${whenAttr(field)}><span class="fl">${esc(field.label)}</span><div class="fos" role="radiogroup" aria-label="${esc(field.label)}">${rows}</div>${hint}${err}</div>`;
+		return `<div class="ff" data-field="${esc(field.id)}" data-choice="${esc(value)}"${whenAttr(field)}><span class="fl">${esc(field.label)}</span><div class="fos${field.style === 'chips' ? ' chips' : ''}" role="radiogroup" aria-label="${esc(field.label)}">${rows}</div>${hint}${err}</div>`;
 	}
 	const list = field.suggestions?.length ? `${id}-list` : '';
 	const common = `id="${esc(id)}" name="${esc(field.id)}"${field.placeholder ? ` placeholder="${esc(field.placeholder)}"` : ''}${field.optional ? '' : ' required'} autocomplete="off" spellcheck="false"`;
 	const input = field.kind === 'textarea'
 		? `<textarea ${common} rows="3">${esc(field.value ?? '')}</textarea>`
-		: `<input ${common} type="${field.kind === 'password' ? 'password' : 'text'}" value="${esc(field.value ?? '')}"${list ? ` list="${esc(list)}"` : ''}>`;
+		: `<input ${common} type="${field.kind === 'password' ? 'password' : field.input ?? 'text'}" value="${esc(field.value ?? '')}"${list ? ` list="${esc(list)}"` : ''}>`;
 	const datalist = list ? `<datalist id="${esc(list)}">${field.suggestions!.map(s => `<option value="${esc(s)}"></option>`).join('')}</datalist>` : '';
 	return `<label class="ff" data-field="${esc(field.id)}"${whenAttr(field)}><span class="fl">${esc(field.label)}</span>${input}${datalist}${hint}${err}</label>`;
 }
@@ -250,7 +284,7 @@ export function formHtml(spec: FormSpec): string {
 		+ (spec.intro ? `<div class="fi2">${esc(spec.intro)}</div>` : '')
 		+ spec.fields.map(f => fieldHtml(spec, f)).join('')
 		+ `<small class="fe" data-error="" role="alert"></small>`
-		+ `<div class="fb">${spec.cancel ? `<button type="button" class="fbtn" data-cancel>${esc(spec.cancel)}</button>` : ''}<button type="submit" class="fbtn pri${spec.danger ? ' danger' : ''}">${esc(spec.submit)}</button></div>`
+		+ `<div class="fb">${spec.cancel ? `<button type="button" class="fbtn" data-cancel>${esc(spec.cancel)}</button>` : ''}${spec.also ? `<button type="button" class="fbtn" data-also="${esc(spec.also.id)}" data-also-when="${esc(spec.also.when)}" hidden>${esc(spec.also.label)}</button>` : ''}<button type="submit" class="fbtn pri${spec.danger ? ' danger' : ''}"${spec.also ? ` data-label="${esc(spec.submit)}" data-named="${esc(spec.also.submit)}"` : ''}>${esc(spec.submit)}</button></div>`
 		+ `</form>`;
 }
 
@@ -276,6 +310,20 @@ export const FORM_CSS = `
 .pf .fo.on .fd { border: 4px solid var(--accent); }
 .pf .fo .ml { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .pf .fo small { color: var(--mute); font-size: 11.5px; line-height: 1.4; }
+.pf .fos.chips, .pf .fms.chips { display: flex; flex-direction: row; flex-wrap: wrap; gap: 6px; }
+.pf .fos.chips .fo, .pf .fms.chips .fm { width: auto; min-width: 32px; justify-content: center; padding: 5px 12px; border: 1px solid var(--line2); border-radius: 7px; }
+.pf .fos.chips .fd { display: none; }
+.pf .fos.chips .fo.on { border-color: var(--accent); }
+.pf .fms.chips .fm { padding: 5px 9px; font-weight: 600; }
+.pf .fms.chips .fm.on { background: var(--accent); color: var(--accentfg); border-color: transparent; }
+.pf .fms.checks { display: flex; flex-direction: column; gap: 6px; }
+.pf .fms.checks .fm { display: flex; gap: 9px; text-align: left; align-items: flex-start; border-radius: 7px; padding: 2px; }
+.pf .fm .ml { display: flex; flex-direction: column; gap: 1px; }
+.pf .fm small { color: var(--mute); font-size: 11.5px; line-height: 1.4; }
+.pf .fm:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
+.pf .fk { width: 14px; height: 14px; border-radius: 4px; border: 1.5px solid var(--line2); flex: none; margin-top: 2px; }
+.pf .fm.on .fk { background: var(--accent); border-color: var(--accent); box-shadow: inset 0 0 0 2px var(--vscode-editor-background); }
+.pf input[type=time], .pf input[type=date] { width: 150px; color-scheme: light dark; }
 .pf .fb { display: flex; justify-content: flex-end; gap: 8px; margin-top: 2px; }
 .pf .fbtn { height: 28px; padding: 0 12px; border-radius: 7px; border: 1px solid var(--line2); font-size: 12.5px; }
 .pf .fbtn:hover { background: var(--hover, var(--sel)); }
@@ -297,10 +345,23 @@ function formValues(el) {
 	for (const f of el.querySelectorAll('[data-field]')) {
 		const id = f.dataset.field;
 		if (f.dataset.choice !== undefined) { v[id] = f.dataset.choice; continue; }
+		if (f.dataset.many !== undefined) { v[id] = f.dataset.many; continue; }
 		const input = f.querySelector('input, textarea, select');
 		if (input) { v[id] = input.value; }
 	}
 	return v;
+}
+function nextStart(v) {
+	const m = /^(\\d{2}):(\\d{2})$/.exec(v.time || '');
+	if (!m) { return undefined; }
+	const now = new Date();
+	if (v.schedule === 'once') { const at = new Date(v.date + 'T' + v.time); return at > now ? at : undefined; }
+	const days = v.schedule === 'days' ? (v.days || '').split(',') : ['0', '1', '2', '3', '4', '5', '6'];
+	for (let i = 0; i < 8; i++) {
+		const at = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i, +m[1], +m[2]);
+		if (at > now && days.includes(String((at.getDay() + 6) % 7))) { return at; }
+	}
+	return undefined;
 }
 function formUpdate(el) {
 	const v = formValues(el);
@@ -312,13 +373,23 @@ function formUpdate(el) {
 		const on = f && f.querySelector('.fo.on .mt');
 		return on ? on.textContent : '';
 	};
-	for (const m of el.querySelectorAll('[data-tpl]')) { m.textContent = m.dataset.tpl.replace(/\{@([\w-]+)\}/g, (all, id) => chosen(id) || all); }
+	for (const m of el.querySelectorAll('[data-tpl]')) { m.textContent = m.dataset.tpl.replace(/\\{@([\\w-]+)\\}/g, (all, id) => chosen(id) || all); }
 	const shown = new Set();
 	for (const f of el.querySelectorAll('[data-field], .fn')) {
 		let ok = true;
 		if (f.dataset.when) { try { const w = JSON.parse(f.dataset.when); ok = shown.has(w.field) && w.in.includes(v[w.field]); } catch { ok = true; } }
 		f.hidden = !ok;
 		if (ok && f.dataset.field) { shown.add(f.dataset.field); }
+	}
+	for (const b of el.querySelectorAll('[data-also]')) {
+		const on = !!(v[b.dataset.alsoWhen] || '').trim();
+		b.hidden = !on;
+		const main = el.querySelector('button[type=submit]');
+		main.textContent = on ? main.dataset.named : main.dataset.label;
+	}
+	for (const n of el.querySelectorAll('[data-next]')) {
+		const at = nextStart(v);
+		n.textContent = at ? n.dataset.next.replace('{0}', at.toLocaleString([], { weekday: 'long', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })) : '';
 	}
 }
 function formError(el, field, message) {
@@ -341,6 +412,17 @@ function wireForm(el, post) {
 			formUpdate(el);
 			return;
 		}
+		const many = e.target.closest('.fm');
+		if (many) {
+			const f = many.closest('[data-field]');
+			many.classList.toggle('on');
+			many.setAttribute('aria-checked', String(many.classList.contains('on')));
+			f.dataset.many = [...f.querySelectorAll('.fm.on')].map(b => b.dataset.value).join(',');
+			formUpdate(el);
+			return;
+		}
+		const also = e.target.closest('[data-also]');
+		if (also) { el.dataset.also = also.dataset.also; el.requestSubmit(); return; }
 		if (e.target.closest('[data-cancel]')) { e.preventDefault(); post({ type: 'formCancel', form: id }); }
 	});
 	el.addEventListener('input', () => formUpdate(el));
@@ -356,11 +438,13 @@ function wireForm(el, post) {
 		const v = formValues(el);
 		const values = {};
 		for (const f of el.querySelectorAll('[data-field]')) { if (!f.hidden) { values[f.dataset.field] = v[f.dataset.field]; } }
+		if (el.querySelector('[data-also]')) { values.timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone; }
+		if (el.dataset.also) { values[el.dataset.also] = '1'; el.dataset.also = ''; }
 		post({ type: 'form', form: id, values });
 	});
 	formUpdate(el);
 	const first = el.querySelector('input, textarea, select, .fo.on');
-	if (first) { first.focus(); }
+	if (first) { first.focus({ preventScroll: true }); }
 }
 `;
 
@@ -369,7 +453,7 @@ function wireForm(el, post) {
  * column in the middle. The page sends `ready` when it has loaded; `formError` and `formDone`
  * answer its form. Locked down: only its own script and style run.
  */
-export function formPage(opts: { readonly nonce: string; readonly fonts?: PageFonts; readonly spec?: FormSpec; readonly empty?: string }): string {
+export function formPage(opts: { readonly nonce: string; readonly fonts?: PageFonts; readonly spec?: FormSpec; readonly empty?: string; /** Rows above the form; their buttons send `{ type: 'row', id, act }`. */ readonly rows?: { readonly title: string; readonly items: readonly { readonly id: string; readonly name: string; readonly detail: string; readonly on?: boolean }[]; readonly acts: readonly { readonly act: string; readonly label: string }[] } }): string {
 	const { nonce } = opts;
 	return `<!DOCTYPE html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -398,12 +482,24 @@ ${FORM_CSS}
 .pf .ft { font-size: 22px; font-weight: 500; letter-spacing: -.01em; }
 .pf .fi2 { font-size: 13px; margin-top: -8px; }
 .pf .fb { justify-content: flex-start; flex-direction: row-reverse; margin-top: 6px; }
-</style></head><body><main>${opts.spec && !opts.empty ? formHtml(opts.spec) : `<p class="empty">${esc(opts.empty ?? '')}</p>`}</main>
+.rows { display: flex; flex-direction: column; gap: 6px; margin-bottom: 28px; }
+.rows > span { font-size: 12px; color: var(--mute); font-weight: 500; }
+.rw { display: flex; align-items: center; gap: 10px; border: 1px solid var(--line); border-radius: 10px; padding: 0 8px 0 0; }
+.rw.on { border-color: var(--accent); }
+.rw .nm { flex: 1; min-width: 0; text-align: left; padding: 9px 0 9px 12px; display: flex; flex-direction: column; gap: 2px; }
+.rw .nm small { color: var(--mute); font-size: 12px; }
+.rw .a { font-size: 12px; color: var(--mute); padding: 5px 8px; border-radius: 6px; }
+.rw .a:hover, .rw .nm:hover b { color: var(--accent); }
+</style></head><body><main>${opts.rows?.items.length ? `<div class="rows"><span>${esc(opts.rows.title)}</span>${opts.rows.items.map(r => `<div class="rw${r.on ? ' on' : ''}" data-id="${esc(r.id)}"><button type="button" class="nm" data-act="open"><b>${esc(r.name)}</b><small>${esc(r.detail)}</small></button>${opts.rows!.acts.map(a => `<button type="button" class="a" data-act="${esc(a.act)}">${esc(a.label)}</button>`).join('')}</div>`).join('')}</div>` : ''}${opts.spec && !opts.empty ? formHtml(opts.spec) : `<p class="empty">${esc(opts.empty ?? '')}</p>`}</main>
 <script nonce="${nonce}">
 const vscode = acquireVsCodeApi();
 ${FORM_CLIENT}
 const form = document.querySelector('form.pf');
 if (form) { wireForm(form, m => vscode.postMessage(m)); }
+document.querySelector('.rows')?.addEventListener('click', e => {
+	const b = e.target.closest('[data-act]');
+	if (b) { vscode.postMessage({ type: 'row', id: b.closest('.rw').dataset.id, act: b.dataset.act }); }
+});
 window.addEventListener('message', e => {
 	const m = e.data;
 	if (form && m.type === 'formError' && m.form === form.dataset.form) { formError(form, m.field, m.message); }

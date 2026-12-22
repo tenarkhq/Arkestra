@@ -31,12 +31,12 @@ import { SharedContext } from './sharedUi';
 import { extractMemories } from './shared';
 import { BestOfN } from './bestUi';
 import { ArtifactGallery } from './artifactsUi';
-import { SidebarView, machineNames } from './sidebarView';
+import { SECTIONS_KEY, SidebarView, machineNames } from './sidebarView';
 import { contextPercent, ringSvg, statusText, tightestLimit, usageLine, formatTokens } from './usage';
 import { GitTemplateIO } from './templates/gitio';
 import { templateState } from './templates/open';
 import { TemplateRun, type RunHandle } from './templates/run';
-import { matches } from './sections';
+import { matches, type Section } from './sections';
 import type { Role } from './templates/signals';
 import { ROOM_ID_KEY, ROOM_SCHEME, historyTurns, projectName, roomIdFromHistory, roomIdFromSessionPath, summarize, titleFrom, type ProjectThreads, type ThreadSummary } from './threads';
 import { rowState, type RowState } from './leftBar';
@@ -102,6 +102,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 	/** The room of the thread used last; the palette commands and the Agents tile follow it. */
 	let current: Room | undefined;
 	const activity = new ActivityBoard();
+	// The left bar's sections are one list for every page and the phone; the first page brings the ones it had.
+	let sharedSections: unknown = engine ? await engine.request('sections.get').catch(() => null) ?? undefined : undefined;
+	if (engine && sharedSections === undefined && context.globalState.get(SECTIONS_KEY) !== undefined) {
+		sharedSections = context.globalState.get(SECTIONS_KEY);
+		void engine.request('sections.set', { sections: sharedSections }).catch(() => undefined);
+	}
 	/** The running turns, token by token, for the thread panel. */
 	const live = new LiveTurns();
 	const currentChanged = new vscode.EventEmitter<void>();
@@ -1235,7 +1241,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 		refreshThreads();
 		await threads.open(room.id);
 	};
-	const templatePage = new TemplateFormPage(registry, startTemplateRoom);
+	const templatePage = new TemplateFormPage(registry, startTemplateRoom, engine ? {
+		list: () => engine.request('setups.list'),
+		save: async setup => { await engine.request('setups.save', { setup }); },
+		remove: async id => { await engine.request('setups.delete', { id }); },
+		run: async id => {
+			const roomId = await engine.request<string>('setups.run', { id });
+			refreshThreads();
+			await threads.open(roomId);
+		},
+	} : undefined);
 	context.subscriptions.push(templatePage);
 
 	context.subscriptions.push(
@@ -1254,6 +1269,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 			machineSessions: () => sessionAgents().map(a => ({ id: a.id, name: a.name, sessions: (fresh?: boolean) => listedSessions(a, fresh) })),
 			adoptSession: (agentId, session) => adoptSession(agentId, session, false),
 			refreshSessions: () => sessionLists.clear(),
+			...(engine ? { sectionStore: { get: () => sharedSections, set: async (list: readonly Section[]) => { sharedSections = list; await engine.request('sections.set', { sections: list }); } } } : {}),
 			textHits: async query => new Set((await store.list()).map(s => loaded.get(s.id)?.state ?? s)
 				.filter(s => s.messages.some(m => m.text && matches(m.text, query))).map(s => s.id)),
 			continuedSessions: async () => new Map((await store.list()).flatMap(s => Object.entries((loaded.get(s.id)?.state ?? s).adopted ?? {}).map(([agentId, a]) => [`${agentId}\n${a.session}`, s.id] as const))),
@@ -1501,6 +1517,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 		engine.hooks.set('hook.shared', async p => await loaded.get(p.roomId)?.shared?.());
 		engine.hooks.set('hook.forAgent', async p => await loaded.get(p.roomId)?.forAgent?.(agentOf(p.agentId), p.messages) ?? p.messages);
 		engine.hooks.set('hook.afterTurn', async p => { await loaded.get(p.roomId)?.afterTurn?.(agentOf(p.agentId), p.reply); });
+		context.subscriptions.push(new vscode.Disposable(engine.onSections(list => {
+			sharedSections = list ?? undefined;
+			refreshThreadsLater();
+		}).dispose));
 		// Every page shows a permission question; the first answer counts, and the others let go of theirs.
 		const asked = new Map<number, AbortController>();
 		context.subscriptions.push(new vscode.Disposable(engine.onPermissionDone(id => {

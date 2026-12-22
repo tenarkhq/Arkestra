@@ -19,6 +19,7 @@ export class EngineClient {
 	private readonly roomListeners = new Set<(state: RoomState) => void>();
 	private readonly turnListeners = new Set<(roomId: string, agentId: string, event: AgentEvent | { kind: 'start' } | { kind: 'end' }) => void>();
 	private readonly runningListeners = new Set<(roomId: string, running: boolean) => void>();
+	private readonly sectionListeners = new Set<(sections: unknown) => void>();
 	private readonly doneListeners = new Set<(id: number) => void>();
 	private readonly runListeners = new Set<(notice: RunNotice) => void>();
 	readonly hooks = new Map<string, Hook>();
@@ -60,6 +61,12 @@ export class EngineClient {
 		return { dispose: () => this.runningListeners.delete(listener) };
 	}
 
+	/** The left bar's sections changed on another page. */
+	onSections(listener: (sections: unknown) => void): { dispose(): void } {
+		this.sectionListeners.add(listener);
+		return { dispose: () => this.sectionListeners.delete(listener) };
+	}
+
 	/** A permission question was answered (on this page or another) or its turn stopped. */
 	onPermissionDone(listener: (id: number) => void): { dispose(): void } {
 		this.doneListeners.add(listener);
@@ -78,6 +85,8 @@ export class EngineClient {
 			this.turnListeners.forEach(l => l(notice.roomId as string, notice.agentId as string, notice.turn as AgentEvent));
 		} else if (notice.event === 'running') {
 			this.runningListeners.forEach(l => l(notice.roomId as string, notice.running as boolean));
+		} else if (notice.event === 'sections') {
+			this.sectionListeners.forEach(l => l(notice.sections));
 		} else if (notice.event === 'permission.done') {
 			this.doneListeners.forEach(l => l(notice.id as number));
 		} else if (notice.event === 'template') {

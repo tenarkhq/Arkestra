@@ -1,0 +1,13 @@
+{
+  "name": "Arkestra",
+  "short_name": "Arkestra",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#111723",
+  "theme_color": "#111723",
+  "icons": [
+    { "src": "apple-touch-icon.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "mark.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

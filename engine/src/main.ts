@@ -25,6 +25,10 @@ import { templateState } from '../../extensions/arkestra-rooms/src/templates/ope
 import { LATE_MS, dueSlot, type Setup } from '../../extensions/arkestra-rooms/src/templates/schedule';
 import { newRoomState } from '../../extensions/arkestra-rooms/src/room';
 import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { Phone, type Question } from './phone';
+import { suggestRule } from '../../extensions/arkestra-rooms/src/permissions';
 
 const SOCKET = process.env.ARKESTRA_ENGINE_SOCKET;
 const ROOMS = process.env.ARKESTRA_ROOMS_DIR;
@@ -33,6 +37,8 @@ if (!SOCKET || !ROOMS) {
 	process.exit(2);
 }
 
+// A fresh install has no folder yet; the engine's own files (agents, setups, sections) go beside the rooms.
+mkdirSync(ROOMS, { recursive: true, mode: 0o700 });
 const store = new RoomStore(ROOMS);
 const registry = new AgentRegistry();
 const rooms = new Map<string, Room>();
@@ -43,7 +49,23 @@ const observers = new WeakSet<Peer>();
 /** The page that started each room's running turn: its hooks (checkpoints, memory, attachments) are asked there. */
 const owner = new Map<string, Peer>();
 
-const broadcast = (notice: { event: string; [key: string]: unknown }) => pages.forEach(p => p.notify(notice));
+const broadcast = (notice: { event: string; [key: string]: unknown }) => {
+	if (notice.event === 'turn') {
+		phone.feed(notice.roomId as string, notice.agentId as string, notice.turn as AgentEvent);
+	}
+	pages.forEach(p => p.notify(notice));
+};
+/** A room's own folder: what the user attached, a template's documents. */
+const roomFolder = (id: string) => path.join(ROOMS!, '..', 'room-files', path.basename(id));
+/** The folder on this machine a thread belongs to. */
+function projectFolder(project: string | undefined): string | undefined {
+	try {
+		const folder = project?.startsWith('file:') ? fileURLToPath(project) : undefined;
+		return folder && existsSync(folder) ? folder : undefined;
+	} catch {
+		return undefined;
+	}
+}
 
 /** One page's answer, or undefined when no page is there to answer (the page was closed mid-turn). */
 async function ask<T>(roomId: string, method: string, params: unknown): Promise<T | undefined> {
@@ -72,6 +94,11 @@ function track(room: Room): Room {
 	room.shared = () => ask(room.id, 'hook.shared', { roomId: room.id });
 	room.forAgent = async (agent, messages) => await ask<Message[]>(room.id, 'hook.forAgent', { roomId: room.id, agentId: agent.id, messages }) ?? messages;
 	room.afterTurn = async (agent, reply) => { await ask(room.id, 'hook.afterTurn', { roomId: room.id, agentId: agent.id, reply }); };
+	// A local agent works in the thread's own project, whichever page (or phone) sends the message.
+	room.where = () => {
+		const [cwd, folder] = [projectFolder(room.state.project), roomFolder(room.id)];
+		return { ...(cwd ? { cwd } : {}), ...(existsSync(folder) ? { folder } : {}) };
+	};
 	room.onDidChange(() => {
 		save(room);
 		broadcast({ event: 'room', state: room.state });
@@ -115,21 +142,46 @@ const roomOfSignal = (signal: AbortSignal) => [...running.entries()].find(([, a]
  * The permission questions that wait for the user. Every page gets them, one opened later too, and the first
  * answer counts: a closed page's extension host lives on for hours and would hold the question where nobody sees it.
  */
-const questions = new Map<number, { readonly offer: (peer: Peer) => void }>();
+const questions = new Map<number, Question & { readonly offer: (peer: Peer) => void; answer(decision: 'once' | 'always' | 'deny'): void }>();
+/** What the user always allows from the phone, per machine; the desktop's lists stay in its settings. */
+const RULES_FILE = path.join(ROOMS!, '..', 'engine-rules.json');
+let alwaysRules: Record<string, Rules> = {};
+try {
+	alwaysRules = JSON.parse(readFileSync(RULES_FILE, 'utf8')) as Record<string, Rules>;
+} catch {
+	// none yet
+}
+function alwaysAllow(machine: string, rule: string): void {
+	const now = alwaysRules[machine] ?? { allow: [], deny: [] };
+	alwaysRules[machine] = { ...now, allow: [...new Set([...now.allow, rule])] };
+	writeFileSync(`${RULES_FILE}.tmp`, JSON.stringify(alwaysRules), { mode: 0o600 });
+	renameSync(`${RULES_FILE}.tmp`, RULES_FILE);
+}
 let nextQuestion = 1;
 function askPage(signal: AbortSignal, agent: string, machine: string, request: PermissionRequest): Promise<'allow' | 'deny' | undefined> {
 	const roomId = roomOfSignal(signal);
+	const root = projectFolder(rooms.get(roomId)?.state.project);
+	const known = alwaysRules[machine] && decide(alwaysRules[machine], request, root);
+	if (known) {
+		return Promise.resolve(known);
+	}
 	const id = nextQuestion++;
 	return new Promise(resolve => {
 		const settle = (decision: 'allow' | 'deny' | undefined) => {
 			if (questions.delete(id)) {
-				broadcast({ event: 'permission.done', id });
+				broadcast({ event: 'permission.done', id, roomId });
 				resolve(decision);
 			}
 		};
 		const params = { id, roomId, agent, machine, request };
 		const offer = (peer: Peer) => void peer.request<'allow' | 'deny' | null>('hook.permission', params).then(d => settle(d ?? undefined), () => { /* that page is gone; the others can still answer */ });
-		questions.set(id, { offer });
+		const answer = (decision: 'once' | 'always' | 'deny') => {
+			if (decision === 'always') {
+				alwaysAllow(machine, suggestRule(request, root));
+			}
+			settle(decision === 'deny' ? 'deny' : 'allow');
+		};
+		questions.set(id, { id, roomId, agent, title: request.title, offer, answer });
 		signal.addEventListener('abort', () => settle(undefined), { once: true });
 		// A question that waits for the user: the gate turns it into a push for the devices that want one.
 		broadcast({ event: 'attention', roomId, kind: 'wait', text: `${agent}: ${request.title}` });
@@ -332,17 +384,17 @@ async function brake(setup: Setup, slot: number, now: number): Promise<string | 
 }
 
 /** Opens a setup's room and starts it; the room id. */
-async function openSetup(setup: Setup): Promise<string> {
+async function openSetup(setup: Pick<Setup, 'request' | 'project' | 'lastRun'>): Promise<string> {
 	const req = { ...setup.request };
 	// A repeated audit looks at what came since its last run.
 	if (req.audit && setup.lastRun?.head && !req.audit.since) {
 		req.audit = { ...req.audit, since: setup.lastRun.head };
 	}
-	const room = track(new Room(newRoomState(req.title, setup.project), registry));
+	const room = track(new Room(newRoomState(req.title, setup.project ? pathToFileURL(setup.project).toString() : undefined), registry));
 	for (const member of Object.values(req.members)) {
 		await room.invite(member.id);
 	}
-	room.state.template = await templateState(req, room.id, path.join(ROOMS!, '..', 'room-files', room.id), setup.project ?? homedir());
+	room.state.template = await templateState(req, room.id, roomFolder(room.id), setup.project ?? homedir());
 	room.touch();
 	await (await runOf(room.id, undefined)).start();
 	return room.id;
@@ -388,16 +440,57 @@ async function checkSchedules(): Promise<void> {
 }
 setInterval(() => void checkSchedules(), 30_000).unref();
 
+// ---- what the pages share beside the rooms: the user's own sections in the left bar
+
+const SECTIONS_FILE = path.join(ROOMS!, '..', 'engine-sections.json');
+let sections: unknown;
+try {
+	sections = JSON.parse(readFileSync(SECTIONS_FILE, 'utf8'));
+} catch {
+	// none kept yet: the first page sends its own
+}
+
+// ---- the phone's page (through the login gate)
+
+const phone: Phone = new Phone({
+	registry,
+	states: async () => (await store.list()).map(s => rooms.get(s.id)?.state ?? s),
+	room: roomOf,
+	add: async state => {
+		const room = track(new Room(state, registry));
+		save(room);
+		await saving.get(room.id);
+		broadcast({ event: 'room', state: room.state });
+		return room;
+	},
+	// The answer comes with the turn's news; the call itself only starts it.
+	say: async (id, text) => { void turn(id, undefined, (room, signal) => room.say(text, sinkFor(id), signal)).catch(e => console.error(`arkestra-engine: ${id}: ${(e as Error).message}`)); },
+	stop: id => { running.get(id)?.abort(); runs.get(id)?.pause('stopped by you'); },
+	busy: id => running.has(id) || !!runs.get(id)?.busy,
+	paused: id => runs.get(id)?.paused,
+	word: async (id, word) => { await (await runOf(id, undefined)).word(word); },
+	openTemplate: (request, project) => openSetup({ request, ...(project ? { project } : {}) }),
+	sections: () => sections,
+	questions: () => [...questions.values()].map(({ id, roomId, agent, title }) => ({ id, roomId, agent, title })),
+	cwd: id => {
+		const spec = [...owners.values()].flatMap(m => [...m]).find(([key]) => key === id)?.[1].json;
+		return id.includes('@') || !spec ? undefined : (JSON.parse(spec) as AgentSpec).cwd ?? homedir();
+	},
+	folder: roomFolder,
+}, () => broadcast({ event: 'sessions' }));
+
 // ---- the methods a page calls
 
 type Sink = (agent: Agent, event: AgentEvent | { kind: 'start' } | { kind: 'end' }) => void;
 const sinkFor = (roomId: string): Sink => (agent, event) => broadcast({ event: 'turn', roomId, agentId: agent.id, turn: event });
 
-async function turn<T>(roomId: string, peer: Peer, run: (room: Room, signal: AbortSignal) => Promise<T>): Promise<T> {
+async function turn<T>(roomId: string, peer: Peer | undefined, run: (room: Room, signal: AbortSignal) => Promise<T>): Promise<T> {
 	const room = await roomOf(roomId);
 	const abort = new AbortController();
 	running.set(roomId, abort);
-	owner.set(roomId, peer);
+	if (peer) {
+		owner.set(roomId, peer);
+	}
 	broadcast({ event: 'running', roomId, running: true });
 	try {
 		return await run(room, abort.signal);
@@ -428,9 +521,21 @@ function update(room: Room, from: RoomState): void {
 }
 
 async function handle(peer: Peer, method: string, p: any): Promise<unknown> {
+	if (method.startsWith('phone.')) {
+		return await phone.call(method, p ?? {});
+	}
 	switch (method) {
 		case 'config.set': configure(p.owner, p.agents ?? []); return true;
 		case 'peer.observe': observers.add(peer); return true;
+		case 'permission.answer': questions.get(Number(p.id))?.answer(p.decision === 'always' || p.decision === 'deny' ? p.decision : 'once'); return true;
+		case 'sections.get': return sections ?? null;
+		case 'sections.set': {
+			sections = p.sections;
+			writeFileSync(`${SECTIONS_FILE}.tmp`, JSON.stringify(sections), { mode: 0o600 });
+			renameSync(`${SECTIONS_FILE}.tmp`, SECTIONS_FILE);
+			broadcast({ event: 'sections', sections });
+			return true;
+		}
 		// A page that just opened takes the questions already waiting.
 		case 'permission.waiting': for (const q of questions.values()) { q.offer(peer); } return questions.size;
 		case 'rooms.list': {
@@ -455,7 +560,11 @@ async function handle(peer: Peer, method: string, p: any): Promise<unknown> {
 			if (!setup) {
 				throw new Error(`no such setup: ${p.id}`);
 			}
-			return await runSetup(setup, Date.now(), true);
+			const roomId = await runSetup(setup, Date.now(), true);
+			if (!roomId) {
+				throw new Error(setup.lastRun?.reason ?? 'the room could not start');
+			}
+			return roomId;
 		}
 		case 'room.get': return (await roomOf(p.id).catch(() => undefined))?.state ?? null;
 		case 'room.create': {
@@ -505,6 +614,12 @@ server.listen(SOCKET, () => {
 	console.log(`arkestra-engine: ${SOCKET}, rooms in ${ROOMS}`);
 });
 restoreAgents();
+// A fresh install has the two CLIs at once, also when the first page to open is a phone's.
+for (const [name, label] of [['claude', 'Claude'], ['codex', 'Codex']] as const) {
+	if (!owners.has(name)) {
+		configure(name, [{ id: name, type: name, name: label, auth: 'subscription', cwd: homedir() }], false);
+	}
+}
 const stop = () => { for (const a of running.values()) { a.abort(); } for (const r of runs.values()) { r.pause('the engine stopped'); } server.close(); process.exit(0); };
 process.on('SIGTERM', stop);
 process.on('SIGINT', stop);
