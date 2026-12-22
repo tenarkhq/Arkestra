@@ -523,6 +523,10 @@ export class SidebarView implements vscode.WebviewViewProvider, vscode.Disposabl
 			case 'artifacts':
 				await vscode.commands.executeCommand('arkestra.artifacts.open');
 				return;
+			case 'terminal':
+				// Opens the panel with a shell on this machine (the running one, else a new one); again: hides it.
+				await vscode.commands.executeCommand('workbench.action.terminal.toggleTerminal');
+				return;
 			case 'extensions':
 				await vscode.commands.executeCommand('workbench.view.extensions');
 				return;
@@ -564,6 +568,7 @@ function strings(): SidebarStrings {
 		newChat: vscode.l10n.t('New chat'),
 		templates: vscode.l10n.t('Templates'),
 		extensions: vscode.l10n.t('Extensions'),
+		terminal: vscode.l10n.t('Terminal'),
 		search: vscode.l10n.t('Search'),
 		searchPlaceholder: vscode.l10n.t('Search chats, boards, artifacts'),
 		boards: vscode.l10n.t('Boards'),
