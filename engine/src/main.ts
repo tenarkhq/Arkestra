@@ -37,6 +37,8 @@ if (!SOCKET || !ROOMS) {
 	process.exit(2);
 }
 
+// A fresh install has no folder yet; the engine's own files (agents, setups, sections) go beside the rooms.
+mkdirSync(ROOMS, { recursive: true, mode: 0o700 });
 const store = new RoomStore(ROOMS);
 const registry = new AgentRegistry();
 const rooms = new Map<string, Room>();
