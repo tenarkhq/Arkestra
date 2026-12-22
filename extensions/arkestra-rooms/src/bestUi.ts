@@ -4,6 +4,7 @@
  *  `/compare` lets the room's agents judge the attempts.
  *--------------------------------------------------------------------------------------------*/
 
+import { tr } from './language';
 import * as vscode from 'vscode';
 import type { AgentRegistry } from './agent';
 import type { Room } from './room';
@@ -75,7 +76,7 @@ export class BestOfN implements vscode.Disposable {
 		const test = vscode.workspace.getConfiguration('arkestra.bestOfN').get<string>('testCommand')?.trim() || undefined;
 		const run: BestRun = { id, task, repo, base, baseHead, attempts, state: 'running', ...(test ? { test } : {}) };
 		this.runs(room).push(run);
-		room.post(`Best-of-N (${attempts.length} próba, ${base} @ ${baseHead.slice(0, 7)}): ${task}`);
+		room.post(tr(`Best-of-N (${attempts.length} próba, ${base} @ ${baseHead.slice(0, 7)}): ${task}`, `Best-of-N (${attempts.length} attempts, ${base} @ ${baseHead.slice(0, 7)}): ${task}`));
 		await this.save(room);
 		if (remote.length) {
 			stream.markdown(`_${vscode.l10n.t('Left out (over SSH): {0}', remote.join(', '))}_\n\n`);
@@ -120,7 +121,7 @@ export class BestOfN implements vscode.Disposable {
 			cancel.dispose();
 		}
 		run.state = 'done';
-		room.post(`Best-of-N eredmény:\n\n${comparisonTable(run)}`);
+		room.post(tr(`Best-of-N eredmény:\n\n${comparisonTable(run)}`, `Best-of-N result:\n\n${comparisonTable(run)}`));
 		await this.save(room);
 		this.showResult(room, run, stream);
 	}
@@ -187,7 +188,7 @@ export class BestOfN implements vscode.Disposable {
 		run.state = 'chosen';
 		run.chosen = n;
 		await cleanupRun(run);
-		room.post(`Best-of-N: a(z) ${n}. próba (${a.agentName}) bekerült a ${run.base} ágba (${result.head}); a többi próba törölve.`);
+		room.post(tr(`Best-of-N: a(z) ${n}. próba (${a.agentName}) bekerült a ${run.base} ágba (${result.head}); a többi próba törölve.`, `Best-of-N: attempt ${n} (${a.agentName}) landed in ${run.base} (${result.head}); the other attempts are deleted.`));
 		await this.save(room);
 		void vscode.window.showInformationMessage(vscode.l10n.t('Attempt {0} is in {1} ({2}); the work trees are removed.', n, run.base, result.head));
 	}
@@ -199,7 +200,7 @@ export class BestOfN implements vscode.Disposable {
 		}
 		found.run.state = 'discarded';
 		await cleanupRun(found.run);
-		found.room.post('Best-of-N: minden próba elvetve.');
+		found.room.post(tr('Best-of-N: minden próba elvetve.', 'Best-of-N: every attempt was discarded.'));
 		await this.save(found.room);
 		void vscode.window.showInformationMessage(vscode.l10n.t('All attempts discarded.'));
 	}

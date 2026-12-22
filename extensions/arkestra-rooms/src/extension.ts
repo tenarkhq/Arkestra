@@ -3,6 +3,7 @@
  *  message to every agent in it, and agents can be invited at any time.
  *--------------------------------------------------------------------------------------------*/
 
+import { roomLanguage, setRoomLanguage, tr } from './language';
 import * as vscode from 'vscode';
 import * as path from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -77,13 +78,22 @@ const HIDDEN_SESSIONS = 'arkestra.rooms.hiddenSessions';
 
 const SESSION_STAYS = () => vscode.l10n.t('The CLI’s own history file stays on its machine. If the session goes on there, it shows here again.');
 
-/** Room lines for Plan mode; the agents read them as instructions (kept in Hungarian, like the room briefings). */
-const PLAN_ON = 'Plan mód: mostantól csak tervezünk. Olvashatjátok a kódot, de semmit ne módosítsatok: fájlt ne írjatok, módosító parancsot ne futtassatok. A válasz egy lépésekre bontott terv (mit, melyik fájlban, milyen sorrendben, hogyan ellenőrizzük); ha valami eldöntendő, kérdezzétek meg. A végrehajtás a felhasználó jóváhagyására indul.';
-const PLAN_OFF = 'Plan mód vége: a felhasználó jóváhagyta a tervet. Most már módosíthattok.';
-const PLAN_EXECUTE = 'Hajtsátok végre a jóváhagyott tervet, lépésenként, és a végén mondjátok el, mi készült el és hogyan ellenőriztétek.';
+/** Room lines for Plan mode; the agents read them as instructions. */
+const PLAN_ON = () => tr('Plan mód: mostantól csak tervezünk. Olvashatjátok a kódot, de semmit ne módosítsatok: fájlt ne írjatok, módosító parancsot ne futtassatok. A válasz egy lépésekre bontott terv (mit, melyik fájlban, milyen sorrendben, hogyan ellenőrizzük); ha valami eldöntendő, kérdezzétek meg. A végrehajtás a felhasználó jóváhagyására indul.', 'Plan mode: from now on we only plan. You may read the code but change nothing: write no files, run no command that changes anything. The answer is a plan broken into steps (what, in which file, in what order, how we check it); if something has to be decided, ask. Carrying it out starts when the user approves.');
+const PLAN_OFF = () => tr('Plan mód vége: a felhasználó jóváhagyta a tervet. Most már módosíthattok.', 'End of Plan mode: the user approved the plan. You may change things now.');
+const PLAN_EXECUTE = () => tr('Hajtsátok végre a jóváhagyott tervet, lépésenként, és a végén mondjátok el, mi készült el és hogyan ellenőriztétek.', 'Carry out the approved plan step by step, and at the end say what was done and how you checked it.');
 
 export async function activate(context: vscode.ExtensionContext): Promise<ArkestraRoomsApi> {
 	const registry = new AgentRegistry();
+	// VS Code's own chat with Arkestra's threads in it needs APIs only a built-in extension gets. The plugin for a stock
+	// editor (plugin/) declares none of them: its threads live in Arkestra's own pages alone.
+	// The language Arkestra briefs the agents in: the setting, else the server's (ARKESTRA_LANG), else the editor's.
+	const followLanguage = () => {
+		const set = vscode.workspace.getConfiguration('arkestra.rooms').get<string>('language');
+		setRoomLanguage(set && set !== 'auto' ? set : process.env.ARKESTRA_LANG || vscode.env.language);
+	};
+	followLanguage();
+	const nativeChat = Array.isArray(context.extension.packageJSON.enabledApiProposals);
 	// The browser edition's server runs one room engine for every page (docs/engine.md); without it, as on
 	// the desktop, the rooms live in this extension host.
 	const engineSocket = process.env.ARKESTRA_ENGINE_SOCKET;
@@ -91,6 +101,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 	if (engineSocket && !engine) {
 		void vscode.window.showErrorMessage(vscode.l10n.t('The room engine is not running; the rooms are not available.'));
 	}
+	const tellLanguage = () => void engine?.request('config.language', { language: roomLanguage() }).catch(() => undefined);
+	tellLanguage();
+	context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(e => {
+		if (e.affectsConfiguration('arkestra.rooms.language')) {
+			followLanguage();
+			tellLanguage();
+		}
+	}));
 	const store: Pick<RoomStore, 'save' | 'load' | 'remove' | 'list'> = engine ? new EngineStore(engine) : engineSocket ? new UnreachableStore() : new RoomStore(path.join(context.globalStorageUri.fsPath, 'rooms'));
 	const makeRoom = (state: RoomState): Room => engine ? new RemoteRoom(state, registry, engine) : new Room(state, registry);
 	// One Room object per room: a running round and a mid-run invite must share it.
@@ -362,7 +380,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 			if (memories.length) {
 				const added = await shared.remember(memories, agent.name);
 				if (added.length) {
-					room.post(`Közös memóriába felvéve (${agent.name}): ${added.join(' · ')}`);
+					room.post(tr(`Közös memóriába felvéve (${agent.name}): ${added.join(' · ')}`, `Added to the shared memory (${agent.name}): ${added.join(' · ')}`));
 				}
 			}
 		};
@@ -599,7 +617,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 	/** `prompt`: the message with its @-referenced material; addressing reads the user's own text. */
 	const templateTurn = async (room: Room, request: RoomRequest, prompt: string, stream: vscode.ChatResponseStream, token: vscode.CancellationToken) => {
 		const run = ensureRun(room)!;
-		await run.word({ command: request.command, prompt, raw: request.prompt, continueText: vscode.l10n.t('Continue.') });
+		await run.word({ command: request.command, prompt, raw: request.prompt, continueText: tr('Folytasd.', 'Continue.') });
 		await streamRun(run, stream, token, true);
 	};
 
@@ -663,7 +681,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 		if (request.command === 'plan') {
 			if (room.state.mode !== 'plan') {
 				room.state.mode = 'plan';
-				room.post(PLAN_ON);
+				room.post(PLAN_ON());
 				await store.save(room.state);
 			}
 			if (!request.prompt.trim()) {
@@ -676,16 +694,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 				stream.markdown(vscode.l10n.t('There is no finished Best-of-N run to compare in this room. Start one with /best.'));
 				return;
 			}
-			fallback = request.prompt.trim() ? `${compare}\n\nA felhasználó kiegészítése: ${await expand()}` : compare;
+			fallback = request.prompt.trim() ? `${compare}\n\n${tr('A felhasználó kiegészítése', 'The user adds')}: ${await expand()}` : compare;
 		} else if (request.command === 'execute') {
 			if (room.state.mode !== 'plan') {
 				stream.markdown(vscode.l10n.t('This room is not in Plan mode. Start one with /plan.'));
 				return;
 			}
 			room.state.mode = undefined;
-			room.post(PLAN_OFF);
+			room.post(PLAN_OFF());
 			await store.save(room.state);
-			fallback = PLAN_EXECUTE;
+			fallback = PLAN_EXECUTE();
 		}
 
 		if (!room.roster.length) {
@@ -869,9 +887,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 		vscode.commands.registerCommand('arkestra.rooms.roster', async () => [...(await currentRoom())?.roster ?? []]),
 	);
 
-	const participant = vscode.chat.createChatParticipant('arkestra.room', handler);
-	participant.iconPath = new vscode.ThemeIcon('organization');
-	participant.participantVariableProvider = references.completionProvider();
+	const chatParticipant = (id: string): vscode.ChatParticipant => {
+		const participant = vscode.chat.createChatParticipant(id, handler);
+		participant.iconPath = new vscode.ThemeIcon('organization');
+		participant.participantVariableProvider = references.completionProvider();
+		return participant;
+	};
+	if (nativeChat) {
+		context.subscriptions.push(chatParticipant('arkestra.room'));
+	}
 
 	// Threads open in Arkestra's own panel; the right panel follows the one used last.
 	const threads = new ThreadViews(context, {
@@ -904,7 +928,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 				return;
 			}
 			room.state.mode = mode;
-			room.post(mode === 'plan' ? PLAN_ON : PLAN_OFF);
+			room.post(mode === 'plan' ? PLAN_ON() : PLAN_OFF());
 			await store.save(room.state);
 			threadChanged.fire(room.id);
 		},
@@ -989,9 +1013,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 
 	// ---- Threads as native chat sessions: history, session list, the left column ----------
 	const sessionUri = (roomId: string) => vscode.Uri.from({ scheme: ROOM_SCHEME, path: `/room/${roomId}` });
-	const sessionParticipant = vscode.chat.createChatParticipant(ROOM_SCHEME, handler);
-	sessionParticipant.iconPath = new vscode.ThemeIcon('organization');
-	sessionParticipant.participantVariableProvider = references.completionProvider();
 	// ChatRequestTurn's constructor is internal in the typings; the runtime class takes these arguments.
 	const RequestTurn = vscode.ChatRequestTurn as unknown as new (prompt: string, command: string | undefined, references: [], participant: string, toolReferences: []) => vscode.ChatRequestTurn;
 
@@ -1102,7 +1123,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 		return rowState({ running: running || seen.running, ...(seen.cloud ? { cloud: seen.cloud } : {}) });
 	};
 
-	const controller = vscode.chat.createChatSessionItemController(ROOM_SCHEME, async () => {
+	const controller = !nativeChat ? undefined : vscode.chat.createChatSessionItemController(ROOM_SCHEME, async () => {
+		if (!controller) {
+			return;
+		}
 		const threads = await allThreads();
 		controller.items.replace(threads.map(t => {
 			const item = controller.createChatSessionItem(sessionUri(t.id), t.title);
@@ -1115,10 +1139,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 			return item;
 		}));
 	});
-	controller.newChatSessionItemHandler = async context => {
-		const room = await createRoom(titleFrom(context.request.prompt, vscode.l10n.t('Room')));
-		return controller.createChatSessionItem(sessionUri(room.id), room.state.title);
-	};
+	if (controller) {
+		controller.newChatSessionItemHandler = async context => {
+			const room = await createRoom(titleFrom(context.request.prompt, vscode.l10n.t('Room')));
+			return controller.createChatSessionItem(sessionUri(room.id), room.state.title);
+		};
+	}
 
 	const contentProvider: vscode.ChatSessionContentProvider = {
 		provideChatSessionContent: async (resource): Promise<vscode.ChatSession> => {
@@ -1211,7 +1237,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 		clearTimeout(refreshTimer);
 		refreshTimer = setTimeout(() => {
 			changedThreads.fire();
-			void controller.refreshHandler(new vscode.CancellationTokenSource().token);
+			void controller?.refreshHandler(new vscode.CancellationTokenSource().token);
 			gallery.refresh();
 		}, 300);
 	};
@@ -1223,7 +1249,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 		const progress = new Map<string, { text: string; done: boolean }[]>();
 		await Promise.all(states.filter(s => s.template).map(async s => {
 			try {
-				progress.set(s.id, progressItems(await readFile(path.join(context.globalStorageUri.fsPath, 'room-files', s.id, 'haladas.md'), 'utf8')));
+				const folder = path.join(context.globalStorageUri.fsPath, 'room-files', s.id);
+				// The list is named in the language the room was briefed in.
+				progress.set(s.id, progressItems(await readFile(path.join(folder, 'progress.md'), 'utf8').catch(() => readFile(path.join(folder, 'haladas.md'), 'utf8'))));
 			} catch {
 				// no progress list yet
 			}
@@ -1272,11 +1300,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 	} : undefined);
 	context.subscriptions.push(templatePage);
 
+	if (controller) {
+		const sessionParticipant = chatParticipant(ROOM_SCHEME);
+		context.subscriptions.push(sessionParticipant, controller, vscode.chat.registerChatSessionContentProvider(ROOM_SCHEME, contentProvider, sessionParticipant));
+	}
 	context.subscriptions.push(
-		sessionParticipant,
-		controller,
 		changedThreads,
-		vscode.chat.registerChatSessionContentProvider(ROOM_SCHEME, contentProvider, sessionParticipant),
 		new SidebarView(context, {
 			threads: allThreads,
 			busy,
@@ -1441,7 +1470,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 	);
 
 	context.subscriptions.push(
-		participant,
 		// The new-chat page: who works in the thread, then its first message.
 		vscode.commands.registerCommand('arkestra.rooms.new', () => threads.openNew()),
 		vscode.commands.registerCommand('arkestra.rooms.invite', async (roomId?: unknown) => {
@@ -1487,7 +1515,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 			return;
 		}
 		if (room.state.template) {
-			await ensureRun(room)!.word({ prompt: text, raw: text, continueText: vscode.l10n.t('Continue.') });
+			await ensureRun(room)!.word({ prompt: text, raw: text, continueText: tr('Folytasd.', 'Continue.') });
 			return;
 		}
 		if (!room.roster.length) {

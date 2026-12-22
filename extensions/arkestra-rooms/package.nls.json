@@ -66,5 +66,7 @@
   "command.newChat": "New chat",
   "details.container": "Thread",
   "details.view": "Details",
-  "sidebar.view": "Arkestra"
+  "sidebar.view": "Arkestra",
+  "rooms.language": "The language Arkestra writes its own instructions to the agents and its notices in. The agents answer in the language you write in.",
+  "rooms.language.auto": "The editor's language: Hungarian when it is Hungarian, else English."
 }

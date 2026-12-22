@@ -3,6 +3,7 @@
  *  material, the coding and audit work trees. The page and the room engine (a scheduled start) share it.
  *--------------------------------------------------------------------------------------------*/
 
+import { tr } from '../language';
 import { copyFile, mkdir, stat } from 'node:fs/promises';
 import * as path from 'node:path';
 import type { TemplateRequest } from '../templateSpec';
@@ -21,7 +22,7 @@ export async function templateState(req: TemplateRequest, roomId: string, folder
 		}
 		review = {
 			reviewer: req.review.reviewer,
-			prompt: req.review.source && !isFile ? `${req.review.prompt}\n\nAz anyag: ${req.review.source}` : req.review.prompt,
+			prompt: req.review.source && !isFile ? `${req.review.prompt}\n\n${tr('Az anyag', 'The material')}: ${req.review.source}` : req.review.prompt,
 			...(req.review.source ? { source: req.review.source } : {}),
 			version: isFile ? 1 : 0,
 			strict: req.review.strict,

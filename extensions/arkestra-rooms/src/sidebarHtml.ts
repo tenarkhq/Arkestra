@@ -129,7 +129,7 @@ function esc(value: string): string {
 	return value.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', '\'': '&#39;' }[c]!));
 }
 
-export function sidebarHtml(nonce: string, s: SidebarStrings, fonts?: PageFonts, brand?: { readonly mark: string; readonly version: string }): string {
+export function sidebarHtml(nonce: string, s: SidebarStrings, fonts?: PageFonts, brand?: { readonly mark: string; readonly version: string }, stock = false): string {
 	const strings = JSON.stringify(s).replace(/</g, '\\u003c');
 	const nav = (id: string, icon: string, label: string, extra = '') =>
 		`<div class="it${id === 'newChat' ? ' new' : ''}" role="button" tabindex="${id === 'newChat' ? 0 : -1}" data-nav="${id}" data-key="nav:${id}">${icon}<span class="n">${esc(label)}</span>${extra}</div>`;
@@ -250,7 +250,7 @@ export function sidebarHtml(nonce: string, s: SidebarStrings, fonts?: PageFonts,
 	${nav('boards', ICONS.board, s.boards)}
 	${nav('artifacts', ICONS.artifact, s.artifacts)}
 	${nav('machines', ICONS.machine, s.machines, '<span class="k" id="machines"></span>')}
-	${nav('extensions', ICONS.extensions, s.extensions)}
+	${stock ? '' : nav('extensions', ICONS.extensions, s.extensions)}
 </div>
 <div id="list"></div>
 ${brand ? `<div id="brand">${brand.mark}<b>Arkestra</b><span>v${esc(brand.version)}</span><button type="button" data-nav="terminal" title="${esc(s.terminal)}" aria-label="${esc(s.terminal)}">${ICONS.terminal}</button></div>` : ''}

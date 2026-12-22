@@ -4,6 +4,7 @@
  *  as in every room), and every answer goes back to the engine.
  *--------------------------------------------------------------------------------------------*/
 
+import { tr } from '../language';
 import type { AgentEvent } from '../agent';
 import type { Room } from '../room';
 import { TemplateEngine, type TemplateIO } from './engine';
@@ -57,7 +58,7 @@ export class TemplateRun {
 			},
 			wait: (role, question) => this.emit({ kind: 'wait', role, name: state.members[role].name, question }),
 			end: reason => {
-				this.room.post(`Vége: ${reason}`);
+				this.room.post(tr(`Vége: ${reason}`, `Ended: ${reason}`));
 				this.emit({ kind: 'end', reason });
 			},
 			changed: () => {
@@ -169,7 +170,7 @@ export class TemplateRun {
 					this.emit({ kind: 'answer', role, name: member.name, text: reply });
 					if (!reply.trim() || /^\[error\]/.test(reply.trim())) {
 						// An agent that failed or said nothing stops the room; the user's word resumes it.
-						this.pause(reply.trim() ? `${member.name}: ${reply.trim().replace(/^\[error\]\s*/, '')}` : `${member.name} nem válaszolt.`);
+						this.pause(reply.trim() ? `${member.name}: ${reply.trim().replace(/^\[error\]\s*/, '')}` : tr(`${member.name} nem válaszolt.`, `${member.name} gave no answer.`));
 						break;
 					}
 					await this.engine.answer(role, reply);

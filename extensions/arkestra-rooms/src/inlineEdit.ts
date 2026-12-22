@@ -3,6 +3,7 @@
  *  and reading the replacement code out of its answer. No VS Code here, so it is testable.
  *--------------------------------------------------------------------------------------------*/
 
+import { tr } from './language';
 import type { Message } from './room';
 
 export interface InlineRequest {
@@ -32,19 +33,19 @@ const fence = (text: string, language: string) => {
 /** The request text: the instruction, the code around it and the strict answer format. */
 export function inlinePrompt(req: InlineRequest): string {
 	const target = req.selected
-		? `A kijelölt kód (${req.file}, ${req.line}. sortól):\n\n${fence(req.selected, req.language)}`
-		: `A kurzor helye: ${req.file}, ${req.line}. sor. Ide kell új kódot írni; a kijelölés üres.`;
-	const history = (req.history ?? []).map((h, i) => `${i + 1}. kérés: ${h.instruction}\nA javaslatod erre:\n\n${fence(h.proposal, req.language)}`).join('\n\n');
+		? tr(`A kijelölt kód (${req.file}, ${req.line}. sortól):\n\n${fence(req.selected, req.language)}`, `The selected code (${req.file}, from line ${req.line}):\n\n${fence(req.selected, req.language)}`)
+		: tr(`A kurzor helye: ${req.file}, ${req.line}. sor. Ide kell új kódot írni; a kijelölés üres.`, `The cursor is at ${req.file}, line ${req.line}. New code goes there; the selection is empty.`);
+	const history = (req.history ?? []).map((h, i) => tr(`${i + 1}. kérés: ${h.instruction}\nA javaslatod erre:\n\n${fence(h.proposal, req.language)}`, `Request ${i + 1}: ${h.instruction}\nYour proposal for it:\n\n${fence(h.proposal, req.language)}`)).join('\n\n');
 	return [
-		'Helyben szerkesztés (⌘K) az Arkestrában. Egyetlen kódrészletet kell megírnod; a fájlhoz ne nyúlj, eszközt ne használj, parancsot ne futtass.',
-		`Környezet előtte (${req.file}):\n\n${fence(req.before, req.language)}`,
+		tr('Helyben szerkesztés (⌘K) az Arkestrában. Egyetlen kódrészletet kell megírnod; a fájlhoz ne nyúlj, eszközt ne használj, parancsot ne futtass.', 'Edit in place (⌘K) in Arkestra. You write a single piece of code; do not touch the file, use no tools, run no commands.'),
+		tr(`Környezet előtte (${req.file}):\n\n${fence(req.before, req.language)}`, `What stands before it (${req.file}):\n\n${fence(req.before, req.language)}`),
 		target,
-		`Környezet utána:\n\n${fence(req.after, req.language)}`,
-		...(history ? [`Eddig ebben a szerkesztésben:\n\n${history}`] : []),
-		`A kérés: ${req.instruction}`,
+		tr(`Környezet utána:\n\n${fence(req.after, req.language)}`, `What stands after it:\n\n${fence(req.after, req.language)}`),
+		...(history ? [tr(`Eddig ebben a szerkesztésben:\n\n${history}`, `So far in this edit:\n\n${history}`)] : []),
+		tr(`A kérés: ${req.instruction}`, `The request: ${req.instruction}`),
 		req.selected
-			? 'A válaszod egyetlen kódblokk legyen: a kijelölés helyére kerülő teljes kód, ugyanazzal a behúzással. Magyarázat nélkül.'
-			: 'A válaszod egyetlen kódblokk legyen: a kurzor helyére beszúrandó kód, a környezet behúzásával. Magyarázat nélkül.',
+			? tr('A válaszod egyetlen kódblokk legyen: a kijelölés helyére kerülő teljes kód, ugyanazzal a behúzással. Magyarázat nélkül.', 'Your answer is a single code block: the full code that replaces the selection, with the same indentation. No explanation.')
+			: tr('A válaszod egyetlen kódblokk legyen: a kurzor helyére beszúrandó kód, a környezet behúzásával. Magyarázat nélkül.', 'Your answer is a single code block: the code to insert at the cursor, indented like its surroundings. No explanation.'),
 	].join('\n\n');
 }
 

@@ -12,6 +12,7 @@ UMask=0077
 RuntimeDirectory=arkestra
 RuntimeDirectoryMode=0700
 RuntimeDirectoryPreserve=yes
+EnvironmentFile=-/etc/arkestra/arkestra.env
 WorkingDirectory=~
 # The login record and the key the editor's storage is sealed with belong to the gate alone: the agents run here.
 InaccessiblePaths=-/home/arkestra/.config/arkestra

@@ -4,6 +4,7 @@
  *  continuing a thread. The login gate passes the page's calls on; nothing here trusts them.
  *--------------------------------------------------------------------------------------------*/
 
+import { tr } from '../../extensions/arkestra-rooms/src/language';
 import { existsSync } from 'node:fs';
 import { version } from '../../extensions/arkestra-rooms/package.json';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -243,7 +244,7 @@ export class Phone {
 		const room = await this.host.room(id);
 		const full = await this.withFiles(id, text, files);
 		if (room.state.template) {
-			await this.host.word(id, { ...(command ? { command } : {}), prompt: full, raw: full, continueText: 'Folytasd.' });
+			await this.host.word(id, { ...(command ? { command } : {}), prompt: full, raw: full, continueText: tr('Folytasd.', 'Continue.') });
 			return true;
 		}
 		if (!full) {

@@ -4,6 +4,8 @@
  *  agents as attached material after the message. Plain @Name mentions are left alone.
  *--------------------------------------------------------------------------------------------*/
 
+import { tr } from './language';
+
 export type ReferenceKind = 'file' | 'diff' | 'terminal' | 'thread' | 'brief' | 'web';
 
 export const REFERENCE_KINDS: readonly ReferenceKind[] = ['file', 'diff', 'terminal', 'thread', 'brief', 'web'];
@@ -29,7 +31,9 @@ export interface Attachment {
 }
 
 /** Separates the message from its attached material in the stored text. */
-export const ATTACHMENTS_MARKER = '\n\n---\nHivatkozott anyagok';
+const MARKERS = ['\n\n---\nHivatkozott anyagok', '\n\n---\nReferenced material'] as const;
+/** The line the attached material starts with, in the rooms' language. */
+export const attachmentsMarker = (): string => tr<string>(...MARKERS);
 
 /** Per-attachment character limits. */
 export const LIMITS: Record<ReferenceKind, number> = { file: 100_000, diff: 60_000, terminal: 30_000, thread: 40_000, brief: 40_000, web: 40_000 };
@@ -75,7 +79,7 @@ const PICTURE = /\.(png|jpe?g|gif|webp|bmp|svg|avif)$/i;
  * gets where it is and opens it with its own tool. Undefined: not a picture.
  */
 export function imageAttachment(token: string, file: string): Attachment | undefined {
-	return PICTURE.test(file) ? { label: `${token} (kép)`, text: `Képfájl: ${file}\nNyisd meg a saját fájlolvasó eszközöddel (Claude Code: Read, Codex: view_image).` } : undefined;
+	return PICTURE.test(file) ? { label: `${token} (${tr('kép', 'picture')})`, text: tr(`Képfájl: ${file}\nNyisd meg a saját fájlolvasó eszközöddel (Claude Code: Read, Codex: view_image).`, `Picture file: ${file}\nOpen it with your own file reading tool (Claude Code: Read, Codex: view_image).`) } : undefined;
 }
 
 /** Cuts a text to `limit` characters at a line end, saying so. */
@@ -97,17 +101,18 @@ export function withAttachments(message: string, attachments: readonly Attachmen
 	if (!attachments.length) {
 		return message;
 	}
-	const parts = attachments.map(a => `### ${a.label}${a.truncated ? ' (levágva)' : ''}\n\n${fence(a.text, a.language)}`);
-	return `${message}${ATTACHMENTS_MARKER} (${attachments.length}):\n\n${parts.join('\n\n')}`;
+	const parts = attachments.map(a => `### ${a.label}${a.truncated ? tr(' (levágva)', ' (cut)') : ''}\n\n${fence(a.text, a.language)}`);
+	return `${message}${attachmentsMarker()} (${attachments.length}):\n\n${parts.join('\n\n')}`;
 }
 
 /** The message alone, without the attached material (thread history, titles). */
 export function withoutAttachments(text: string): { message: string; count: number } {
-	const at = text.indexOf(ATTACHMENTS_MARKER);
-	if (at < 0) {
+	const marker = MARKERS.find(m => text.includes(m));
+	const at = marker ? text.indexOf(marker) : -1;
+	if (!marker || at < 0) {
 		return { message: text, count: 0 };
 	}
-	const count = Number(/^ \((\d+)\)/.exec(text.slice(at + ATTACHMENTS_MARKER.length))?.[1] ?? 0);
+	const count = Number(/^ \((\d+)\)/.exec(text.slice(at + marker.length))?.[1] ?? 0);
 	return { message: text.slice(0, at), count };
 }
 

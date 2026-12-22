@@ -1,7 +1,10 @@
 /*---------------------------------------------------------------------------------------------
  *  Arkestra. Room signals: the last line of an answer, alone on its line, not quoted.
- *  The signal words are protocol identifiers and stay Hungarian.
+ *  The program knows each signal by its Hungarian word; an answer may say it in either language,
+ *  whichever the room was briefed in, so a room never stalls on the language.
  *--------------------------------------------------------------------------------------------*/
+
+import { tr } from '../language';
 
 export type Role = 'A' | 'B';
 export const other = (role: Role): Role => role === 'A' ? 'B' : 'A';
@@ -29,29 +32,41 @@ export function terminalLine(text: string): string {
 	return lastFenced ? '' : last;
 }
 
-export const AGREE = 'EGYETÉRTEK';
-const CODE_SIGNAL = /^\[(SZELET KÉSZ|KIOSZTÁS|TERV KÉSZ|ÁTEMELÉS|DÖNTÉS KELL|KÉSZ)\]$/u;
-const AUDIT_SIGNAL = /^\[(AUDIT KÉSZ|ÖSSZEVETÉS KÉSZ|EGYETÉRTEK|DÖNTÉS KELL)\]$/u;
+const CODE = ['SZELET KÉSZ', 'KIOSZTÁS', 'TERV KÉSZ', 'ÁTEMELÉS', 'DÖNTÉS KELL', 'KÉSZ'] as const;
+const AUDIT = ['AUDIT KÉSZ', 'ÖSSZEVETÉS KÉSZ', 'EGYETÉRTEK', 'DÖNTÉS KELL'] as const;
+/** Each signal's English word. */
+const ENGLISH: Readonly<Record<CodeSignal | AuditSignal, string>> = {
+	'SZELET KÉSZ': 'SLICE DONE', 'KIOSZTÁS': 'ASSIGN', 'TERV KÉSZ': 'PLAN READY', 'ÁTEMELÉS': 'MERGE', 'DÖNTÉS KELL': 'DECISION NEEDED', 'KÉSZ': 'DONE',
+	'AUDIT KÉSZ': 'AUDIT DONE', 'ÖSSZEVETÉS KÉSZ': 'COMPARISON DONE', 'EGYETÉRTEK': 'AGREE',
+};
+
+/** A signal as the agents are told to write it. */
+export const signal = (s: CodeSignal | AuditSignal): string => `[${tr<string>(s, ENGLISH[s])}]`;
+
+function signalOf<S extends CodeSignal | AuditSignal>(line: string, of: readonly S[]): S | null {
+	const word = /^\[([^\]]+)\]$/.exec(line)?.[1];
+	return of.find(s => s === word || ENGLISH[s] === word) ?? null;
+}
 
 export type CodeSignal = 'SZELET KÉSZ' | 'KIOSZTÁS' | 'TERV KÉSZ' | 'ÁTEMELÉS' | 'DÖNTÉS KELL' | 'KÉSZ';
 export type AuditSignal = 'AUDIT KÉSZ' | 'ÖSSZEVETÉS KÉSZ' | 'EGYETÉRTEK' | 'DÖNTÉS KELL';
 
 export function codeSignal(text: string): CodeSignal | null {
-	return (CODE_SIGNAL.exec(terminalLine(text))?.[1] as CodeSignal | undefined) ?? null;
+	return signalOf(terminalLine(text), CODE);
 }
 
 export function auditSignal(text: string): AuditSignal | null {
-	return (AUDIT_SIGNAL.exec(terminalLine(text))?.[1] as AuditSignal | undefined) ?? null;
+	return signalOf(terminalLine(text), AUDIT);
 }
 
 export function verdictOf(text: string): 'PASS' | 'FAIL' | null {
-	return (/^VERDIKT:\s*(PASS|FAIL)$/i.exec(terminalLine(text))?.[1]?.toUpperCase() as 'PASS' | 'FAIL' | undefined) ?? null;
+	return (/^VERDI(?:K|C)T:\s*(PASS|FAIL)$/i.exec(terminalLine(text))?.[1]?.toUpperCase() as 'PASS' | 'FAIL' | undefined) ?? null;
 }
 
 /** The question before a [DÖNTÉS KELL] line: the last paragraph before the signal. */
 export function questionOf(answer: string): string {
 	const lines = answer.split('\n');
-	while (lines.length && (!lines.at(-1)!.trim() || /^\[DÖNTÉS KELL\]$/.test(lines.at(-1)!.trim()))) {
+	while (lines.length && (!lines.at(-1)!.trim() || signalOf(lines.at(-1)!.trim(), CODE) === 'DÖNTÉS KELL')) {
 		lines.pop();
 	}
 	const paragraphs = lines.join('\n').split(/\n\s*\n/);
@@ -60,7 +75,7 @@ export function questionOf(answer: string): string {
 
 /** A commit title from an answer: the first real line, after the agent's name. */
 export function commitTitle(who: string, answer: string): string {
-	const first = answer.split('\n').map(l => l.replace(/^[#*\s>-]+/, '').trim()).find(l => l && !CODE_SIGNAL.test(l)) ?? 'szelet';
+	const first = answer.split('\n').map(l => l.replace(/^[#*\s>-]+/, '').trim()).find(l => l && !signalOf(l, CODE)) ?? tr('szelet', 'slice');
 	return `${who}: ${first.slice(0, 72)}`;
 }
 

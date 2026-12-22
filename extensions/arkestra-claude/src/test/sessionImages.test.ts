@@ -49,7 +49,7 @@ test('markdown for a picture: spaces in brackets; what cannot be kept stays as i
 	assert.equal(imageMarkdown('/a b/c.png'), '![image](</a b/c.png>)');
 	assert.equal(imageMarkdown('/a/c.png'), '![image](/a/c.png)');
 	const none = () => undefined;
-	assert.equal(withImages('nézd', [{ path: '/remote/x.png' }, { url: 'https://e.com/a.png' }, { url: 'javascript:x' }, { data: 'zz', mime: 'image/png' }], none), 'nézd\n\n![image](/remote/x.png)\n![image](https://e.com/a.png)\n[kép]');
+	assert.equal(withImages('nézd', [{ path: '/remote/x.png' }, { url: 'https://e.com/a.png' }, { url: 'javascript:x' }, { data: 'zz', mime: 'image/png' }], none), 'nézd\n\n![image](/remote/x.png)\n![image](https://e.com/a.png)\n[picture]');
 	assert.equal(withImages('csak szöveg', [], none), 'csak szöveg');
 	const src = path.join(dir, 'shot.PNG');
 	await writeFile(src, Buffer.from(PNG, 'base64'));

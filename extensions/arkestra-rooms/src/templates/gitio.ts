@@ -5,6 +5,7 @@
  *  Commits run without the repository's hooks and signing.
  *--------------------------------------------------------------------------------------------*/
 
+import { tr } from '../language';
 import { execFile, spawn } from 'node:child_process';
 import { appendFile, mkdir, readFile, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -129,7 +130,7 @@ export async function landBranch(repo: string, base: string, branch: string, tit
 	const c = { repo, base };
 	const baseRef = `refs/heads/${c.base}`;
 	if (!(await git(c.repo, ['rev-parse', '--verify', '-q', baseRef])).ok) {
-		return { ok: false, reason: 'error', detail: `nincs ${c.base} ág` };
+		return { ok: false, reason: 'error', detail: tr(`nincs ${c.base} ág`, `there is no branch ${c.base}`) };
 	}
 	const short = (dir: string, ref: string) => must(dir, ['rev-parse', '--short', ref]);
 	if ((await git(c.repo, ['merge-base', '--is-ancestor', branch, baseRef])).ok) {
@@ -256,7 +257,7 @@ export class GitTemplateIO implements TemplateIO {
 			child.on('error', e => { clearTimeout(timer); resolve({ ok: false, why: e.message, tail: output }); });
 			child.on('close', (code, signal) => {
 				clearTimeout(timer);
-				resolve(code === 0 ? { ok: true } : { ok: false, why: signal ? `leállítva (${signal})` : `kilépési kód ${code}`, tail: output.slice(-4000) });
+				resolve(code === 0 ? { ok: true } : { ok: false, why: signal ? tr(`leállítva (${signal})`, `stopped (${signal})`) : tr(`kilépési kód ${code}`, `exit code ${code}`), tail: output.slice(-4000) });
 			});
 		});
 	}

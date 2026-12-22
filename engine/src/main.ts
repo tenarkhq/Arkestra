@@ -3,7 +3,8 @@
  *  turn goes on when its page is closed and every page sees the same rooms (docs/engine.md).
  *--------------------------------------------------------------------------------------------*/
 
-import { createServer, type Socket } from 'node:net';
+import { roomLanguage, setRoomLanguage } from '../../extensions/arkestra-rooms/src/language';
+import { connect, createServer, type Socket } from 'node:net';
 import { mkdirSync, rmSync, chmodSync } from 'node:fs';
 import * as path from 'node:path';
 import { Room, type RoomState, type Message } from '../../extensions/arkestra-rooms/src/room';
@@ -22,7 +23,8 @@ import { readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { TemplateRun, type RunEvent } from '../../extensions/arkestra-rooms/src/templates/run';
 import { GitTemplateIO, localRepo } from '../../extensions/arkestra-rooms/src/templates/gitio';
 import { templateState } from '../../extensions/arkestra-rooms/src/templates/open';
-import { LATE_MS, dueSlot, type Setup } from '../../extensions/arkestra-rooms/src/templates/schedule';
+import { LATE_MS, dueSlot, nextRun, type Setup } from '../../extensions/arkestra-rooms/src/templates/schedule';
+import { version } from '../../extensions/arkestra-rooms/package.json';
 import { newRoomState } from '../../extensions/arkestra-rooms/src/room';
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -556,6 +558,18 @@ const phone: Phone = new Phone({
 	runSetup: async id => await startSetup(id),
 }, () => broadcast({ event: 'sessions' }));
 
+// ---- the language the agents are briefed in: the pages' setting, kept for a start with no page open
+
+const LANGUAGE_FILE = path.join(ROOMS!, '..', 'engine-language');
+try {
+	setRoomLanguage(readFileSync(LANGUAGE_FILE, 'utf8'));
+} catch {
+	setRoomLanguage(process.env.ARKESTRA_LANG);
+}
+function keepLanguage(): void {
+	writeFileSync(LANGUAGE_FILE, roomLanguage(), { mode: 0o600 });
+}
+
 // ---- the methods a page calls
 
 type Sink = (agent: Agent, event: AgentEvent | { kind: 'start' } | { kind: 'end' }) => void;
@@ -603,6 +617,16 @@ async function handle(peer: Peer, method: string, p: any): Promise<unknown> {
 	}
 	switch (method) {
 		case 'config.set': configure(p.owner, p.agents ?? []); return true;
+		case 'config.language': setRoomLanguage(String(p.language)); keepLanguage(); return true;
+		case 'engine.version': return version;
+		// A newer plugin asks its predecessor's engine to make room; a turn that runs is never cut for it.
+		case 'engine.quit': {
+			if (working()) {
+				return false;
+			}
+			setTimeout(stop, 50);
+			return true;
+		}
 		case 'peer.observe': observers.add(peer); return true;
 		case 'permission.answer': questions.get(Number(p.id))?.answer(p.decision === 'always' || p.decision === 'deny' ? p.decision : 'once'); return true;
 		case 'sections.get': return sections ?? null;
@@ -676,16 +700,39 @@ async function handle(peer: Peer, method: string, p: any): Promise<unknown> {
 
 // ---- the socket, in a folder only this account can open
 
-mkdirSync(path.dirname(SOCKET), { recursive: true, mode: 0o700 });
-rmSync(SOCKET, { force: true });
 const server = createServer((socket: Socket) => {
 	const peer: Peer = new Peer(socket, (method, params) => handle(peer, method, params), () => { }, () => pages.delete(peer));
 	pages.add(peer);
 });
-server.listen(SOCKET, () => {
-	chmodSync(SOCKET, 0o600);
+const PIPE = process.platform === 'win32';
+if (!PIPE) {
+	mkdirSync(path.dirname(SOCKET), { recursive: true, mode: 0o700 });
+}
+const listen = () => server.listen(SOCKET, () => {
+	if (!PIPE) {
+		chmodSync(SOCKET, 0o600);
+	}
 	console.log(`arkestra-engine: ${SOCKET}, rooms in ${ROOMS}`);
 });
+// One engine per rooms folder: a socket file left by a crash is taken over, a living engine's is not.
+server.on('error', (e: NodeJS.ErrnoException) => {
+	if (e.code !== 'EADDRINUSE') {
+		throw e;
+	}
+	const other = connect(SOCKET);
+	other.once('connect', () => {
+		console.log('arkestra-engine: another one runs already');
+		process.exit(0);
+	});
+	other.once('error', () => {
+		if (PIPE) {
+			process.exit(1);
+		}
+		rmSync(SOCKET, { force: true });
+		listen();
+	});
+});
+listen();
 restoreAgents();
 // A fresh install has the two CLIs at once, also when the first page to open is a phone's.
 for (const [name, label] of [['claude', 'Claude'], ['codex', 'Codex']] as const) {
@@ -694,5 +741,18 @@ for (const [name, label] of [['claude', 'Claude'], ['codex', 'Codex']] as const)
 	}
 }
 const stop = () => { for (const a of running.values()) { a.abort(); } for (const r of runs.values()) { r.pause('the engine stopped'); } server.close(); process.exit(0); };
+const working = () => running.size > 0 || [...runs.values()].some(r => r.busy) || questions.size > 0;
+// Started by a plugin (plugin/src/engine.ts) it goes when nobody needs it: no page, no turn, nothing scheduled.
+const IDLE_MS = Number(process.env.ARKESTRA_ENGINE_IDLE_MS) || 0;
+if (IDLE_MS) {
+	let since = Date.now();
+	setInterval(() => {
+		if (pages.size || working() || setups.some(s => s.schedule && nextRun(s.schedule, Date.now()) !== null)) {
+			since = Date.now();
+		} else if (Date.now() - since > IDLE_MS) {
+			stop();
+		}
+	}, Math.min(IDLE_MS, 15_000)).unref();
+}
 process.on('SIGTERM', stop);
 process.on('SIGINT', stop);

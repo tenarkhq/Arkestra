@@ -54,7 +54,7 @@ test('entries: one per user message, an answer grows under its first id, a task 
 
 test('entries: a message Arkestra sent and the answer to it are left out until the user writes again', () => {
 	const a = new EntryAssembler({ mute: true, positional: true });
-	for (const text of [`${ROOM_PREAMBLE}\n\n[You]\nhi`, '[You]\nnow deploy', '[room] Plan mode', 'Közös szabályok és memória (Arkestra; minden agent ugyanezt kapja):\n\n[You]\nx', '[Codex · prd (agent)]\nDone.\n\n[You]\nok']) {
+	for (const text of ['Shared rules and memory (Arkestra; every agent gets the same):\n\nx', `${ROOM_PREAMBLE}\n\n[You]\nhi`, '[You]\nnow deploy', '[room] Plan mode', 'Közös szabályok és memória (Arkestra; minden agent ugyanezt kapja):\n\n[You]\nx', '[Codex · prd (agent)]\nDone.\n\n[You]\nok']) {
 		assert.equal(a.feed({ kind: 'user', text }, 0), undefined, text);
 		assert.equal(a.feed({ kind: 'agent', text: 'Deployed.' }, 5), undefined);
 		assert.equal(a.cursor(9), '9m');

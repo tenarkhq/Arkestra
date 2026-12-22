@@ -5,6 +5,7 @@
  *  with an [EMLÉK] line. No VS Code here, so it is testable.
  *--------------------------------------------------------------------------------------------*/
 
+import { tr } from './language';
 import { createHash } from 'node:crypto';
 
 export interface SharedSource {
@@ -17,7 +18,8 @@ export interface SharedSource {
 /** Characters of the whole block; memory keeps its newest entries when cut. */
 export const SHARED_LIMIT = 40_000;
 
-export const MEMORY_HOWTO = 'Ha olyat tudsz meg, amit minden agentnek érdemes megjegyeznie (döntés, konvenció, buktató), írd a válaszodba egy külön sorba: [EMLÉK] a megjegyzés. Az Arkestra felveszi a projekt közös memóriájába.';
+export const memoryHowto = () => tr('Ha olyat tudsz meg, amit minden agentnek érdemes megjegyeznie (döntés, konvenció, buktató), írd a válaszodba egy külön sorba: [EMLÉK] a megjegyzés. Az Arkestra felveszi a projekt közös memóriájába.',
+	'When you learn something every agent should remember (a decision, a convention, a trap), write it on a line of its own in your answer: [MEMORY] the note. Arkestra adds it to the project\'s shared memory.');
 
 /** The block and its version (a hash: a changed rule or a new memory makes a new version). */
 export function sharedBlock(sources: readonly SharedSource[]): { text: string; version: string } {
@@ -36,7 +38,7 @@ export function sharedBlock(sources: readonly SharedSource[]): { text: string; v
 		room -= text.length;
 		parts.push(`## ${s.label}\n\n${text}`);
 	}
-	const text = ['Közös szabályok és memória (Arkestra; minden agent ugyanezt kapja):', ...parts, MEMORY_HOWTO].join('\n\n');
+	const text = [tr('Közös szabályok és memória (Arkestra; minden agent ugyanezt kapja):', 'Shared rules and memory (Arkestra; every agent gets the same):'), ...parts, memoryHowto()].join('\n\n');
 	return { text, version: createHash('sha1').update(text).digest('hex').slice(0, 16) };
 }
 

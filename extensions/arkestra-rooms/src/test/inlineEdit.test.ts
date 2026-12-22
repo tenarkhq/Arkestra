@@ -6,6 +6,9 @@
 import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
 import { extractCode, fitReplacement, inlinePrompt, inlineTranscript, shiftSpan } from '../inlineEdit';
+import { setRoomLanguage } from '../language';
+
+setRoomLanguage('hu');
 
 const req = { file: 'src/app.ts', language: 'typescript', selected: '\tconst a = 1;\n', before: 'function f() {\n', after: '}\n', line: 2, instruction: 'nevezd át b-re' };
 

@@ -1,0 +1,1 @@
+{ "name": "arkestra-plugin-build", "private": true, "type": "module", "scripts": { "build": "node build.mjs" }, "devDependencies": { "@vscode/vsce": "^3.6.0", "esbuild": "^0.25.0" } }

@@ -6,7 +6,7 @@
 
 import * as vscode from 'vscode';
 import { randomBytes } from 'node:crypto';
-import type { AgentRegistry } from './agent';
+import type { AgentRegistry, InviteEntry } from './agent';
 import { CONTEXT_LINES, extractCode, fitReplacement, inlineTranscript, shiftSpan, type InlineRequest, type LineSpan } from './inlineEdit';
 import { INLINE_EDIT_LINES, inlineEditHtml } from './inlineEditHtml';
 import { FONT_ROOT, pageFonts } from './webviewFonts';
@@ -43,6 +43,10 @@ export class InlineEdits implements vscode.Disposable, vscode.CodeLensProvider {
 	});
 	/** Edits Arkestra makes itself do not move a proposal. */
 	private applying = false;
+	/** Whether the field may stand inside the editor (a built-in extension's right). */
+	private get insets(): boolean {
+		return Array.isArray(this.context.extension.packageJSON.enabledApiProposals);
+	}
 	/** The instruction field open in an editor (one at a time). */
 	private field: { readonly inset: vscode.WebviewEditorInset; readonly done: (answer: { text: string; agentId: string } | undefined) => void } | undefined;
 
@@ -321,6 +325,9 @@ export class InlineEdits implements vscode.Disposable, vscode.CodeLensProvider {
 	private async ask(editor: vscode.TextEditor, agentId: string, line: number): Promise<{ text: string; agentId: string } | undefined> {
 		this.field?.done(undefined);
 		const entries = await this.registry.inviteList();
+		if (!this.insets) {
+			return await this.askAtTop(editor, agentId, line, entries);
+		}
 		return new Promise(resolve => {
 			const inset = vscode.window.createWebviewTextEditorInset(editor, Math.max(0, line - 1), INLINE_EDIT_LINES, { enableScripts: true, localResourceRoots: [FONT_ROOT] });
 			let settled = false;
@@ -361,6 +368,44 @@ export class InlineEdits implements vscode.Disposable, vscode.CodeLensProvider {
 					hint: vscode.l10n.t('Enter: the agent edits the lines in place · Esc: close'),
 				},
 			});
+		});
+	}
+
+	/** A field inside the editor needs an API a stock editor keeps for itself: the plugin asks at the top, with a button for the agent. */
+	private askAtTop(editor: vscode.TextEditor, agentId: string, line: number, entries: readonly InviteEntry[]): Promise<{ text: string; agentId: string } | undefined> {
+		return new Promise(resolve => {
+			const box = vscode.window.createInputBox();
+			const other: vscode.QuickInputButton = { iconPath: new vscode.ThemeIcon('hubot'), tooltip: vscode.l10n.t('The agent that edits') };
+			let agent = agentId;
+			let choosing = false;
+			const show = () => {
+				box.title = vscode.l10n.t('{0} edits {1}, line {2}', entries.find(e => e.agent.id === agent)?.agent.name ?? agent, vscode.workspace.asRelativePath(editor.document.uri), line + 1);
+			};
+			box.placeholder = vscode.l10n.t('What should change in these lines?');
+			box.buttons = [other];
+			show();
+			box.onDidTriggerButton(async () => {
+				choosing = true;
+				agent = await this.chooseAgent() ?? agent;
+				choosing = false;
+				show();
+				box.show();
+			});
+			box.onDidAccept(() => {
+				const text = box.value.trim();
+				if (text) {
+					void this.context.globalState.update(LAST_AGENT, agent);
+					resolve({ text, agentId: agent });
+					box.hide();
+				}
+			});
+			box.onDidHide(() => {
+				if (!choosing) {
+					resolve(undefined);
+					box.dispose();
+				}
+			});
+			box.show();
 		});
 	}
 

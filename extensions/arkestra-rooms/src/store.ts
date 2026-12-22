@@ -16,12 +16,25 @@ export class RoomStore {
 		return path.join(this.dir, `${id}.json`);
 	}
 
+	private readonly writing = new Map<string, Promise<void>>();
+
+	/** One room's saves go one after another: two at once would race over the same temporary file. */
 	async save(state: RoomState): Promise<void> {
-		await fs.mkdir(this.dir, { recursive: true });
 		const target = this.file(state.id);
-		const temp = `${target}.${process.pid}.tmp`;
-		await fs.writeFile(temp, JSON.stringify(state, null, '\t'), 'utf8');
-		await fs.rename(temp, target);
+		const write = (this.writing.get(state.id) ?? Promise.resolve()).catch(() => undefined).then(async () => {
+			await fs.mkdir(this.dir, { recursive: true });
+			const temp = `${target}.${process.pid}.tmp`;
+			await fs.writeFile(temp, JSON.stringify(state, null, '\t'), 'utf8');
+			await fs.rename(temp, target);
+		});
+		this.writing.set(state.id, write);
+		try {
+			await write;
+		} finally {
+			if (this.writing.get(state.id) === write) {
+				this.writing.delete(state.id);
+			}
+		}
 	}
 
 	async load(id: string): Promise<RoomState | undefined> {

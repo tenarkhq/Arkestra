@@ -4,6 +4,7 @@
  *  committed, measured and compared, and the chosen one is brought into the base branch.
  *--------------------------------------------------------------------------------------------*/
 
+import { tr } from './language';
 import { spawn } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 import * as path from 'node:path';
@@ -94,10 +95,10 @@ export async function createAttempts(repo: string, base: string, runId: string, 
 /** What the attempt's agent gets: the task, its own folder, and that it works alone. */
 export function attemptPrompt(task: string, attempt: BestAttempt, total: number): string {
 	return [
-		`Best-of-N: ugyanezt a feladatot ${total} próba oldja meg egymástól függetlenül, mindegyik a saját munkafájában. Ez a(z) ${attempt.n}. próba.`,
-		`A munkafád: ${attempt.dir} (git ág: ${attempt.branch}). Csak itt dolgozz; más mappához ne nyúlj.`,
-		'Egyedül dolgozol, nem kell egyeztetned senkivel. A végén az Arkestra commitol helyetted; a válaszod végén röviden írd le, mit csináltál és hogyan ellenőrizted.',
-		`A feladat:\n\n${task}`,
+		tr(`Best-of-N: ugyanezt a feladatot ${total} próba oldja meg egymástól függetlenül, mindegyik a saját munkafájában. Ez a(z) ${attempt.n}. próba.`, `Best-of-N: ${total} attempts solve this same task independently, each in its own work tree. This is attempt ${attempt.n}.`),
+		tr(`A munkafád: ${attempt.dir} (git ág: ${attempt.branch}). Csak itt dolgozz; más mappához ne nyúlj.`, `Your work tree: ${attempt.dir} (git branch: ${attempt.branch}). Work only here; do not touch any other folder.`),
+		tr('Egyedül dolgozol, nem kell egyeztetned senkivel. A végén az Arkestra commitol helyetted; a válaszod végén röviden írd le, mit csináltál és hogyan ellenőrizted.', 'You work alone and need not agree with anyone. At the end Arkestra commits for you; at the end of your answer say briefly what you did and how you checked it.'),
+		tr(`A feladat:\n\n${task}`, `The task:\n\n${task}`),
 	].join('\n\n');
 }
 
@@ -124,7 +125,7 @@ export async function attemptFiles(attempt: BestAttempt, baseHead: string): Prom
 /** An attempt's whole diff, for the comparison round. */
 export async function attemptDiff(attempt: BestAttempt, baseHead: string, limit = 30_000): Promise<string> {
 	const d = (await git(attempt.dir, ['diff', '--no-color', baseHead, 'HEAD'])).out;
-	return d.length > limit ? `${d.slice(0, d.lastIndexOf('\n', limit))}\n… (levágva)` : d;
+	return d.length > limit ? `${d.slice(0, d.lastIndexOf('\n', limit))}\n… (${tr('levágva', 'cut')})` : d;
 }
 
 /** Runs the test command in an attempt's work tree. */
@@ -140,22 +141,22 @@ export function runAttemptTests(dir: string, command: string, timeoutMs = 20 * 6
 /** The comparison table for the chat. */
 export function comparisonTable(run: BestRun): string {
 	const rows = run.attempts.map(a => {
-		const change = a.state === 'failed' ? `hiba: ${a.error ?? '?'}` : a.files ? `${a.files} fájl · +${a.added} −${a.removed}` : 'nincs változás';
+		const change = a.state === 'failed' ? `${tr('hiba', 'error')}: ${a.error ?? '?'}` : a.files ? `${a.files} ${tr('fájl', a.files === 1 ? 'file' : 'files')} · +${a.added} −${a.removed}` : tr('nincs változás', 'no change');
 		const tests = run.test ? (a.tests ? (a.tests.ok ? '✓' : `✗ ${a.tests.why ?? ''}`) : '–') : '';
 		const summary = (a.summary ?? '').replace(/\|/g, '\\|').replace(/\s+/g, ' ').slice(0, 140);
 		return `| ${a.n} | ${a.agentName} | ${change} |${run.test ? ` ${tests} |` : ''} ${summary} |`;
 	});
-	const head = `| # | Agent | Változás |${run.test ? ' Teszt |' : ''} Összefoglaló |\n|---|---|---|${run.test ? '---|' : ''}---|`;
+	const head = `| # | Agent | ${tr('Változás', 'Change')} |${run.test ? tr(' Teszt |', ' Tests |') : ''} ${tr('Összefoglaló', 'Summary')} |\n|---|---|---|${run.test ? '---|' : ''}---|`;
 	return `${head}\n${rows.join('\n')}`;
 }
 
 /** The comparison round's request: every attempt's diff and summary, and what to judge. */
 export function comparePrompt(run: BestRun, diffs: readonly string[]): string {
-	const parts = run.attempts.map((a, i) => `### ${a.n}. próba · ${a.agentName}${a.tests ? ` · teszt: ${a.tests.ok ? 'zöld' : 'piros'}` : ''}\n\n${a.summary ? `Összefoglaló: ${a.summary}\n\n` : ''}\`\`\`diff\n${diffs[i] || '(nincs változás)'}\n\`\`\``);
+	const parts = run.attempts.map((a, i) => `### ${tr(`${a.n}. próba`, `Attempt ${a.n}`)} · ${a.agentName}${a.tests ? ` · ${a.tests.ok ? tr('teszt: zöld', 'tests: green') : tr('teszt: piros', 'tests: red')}` : ''}\n\n${a.summary ? `${tr('Összefoglaló', 'Summary')}: ${a.summary}\n\n` : ''}\`\`\`diff\n${diffs[i] || tr('(nincs változás)', '(no change)')}\n\`\`\``);
 	return [
-		`Best-of-N összevetés. A feladat ugyanaz volt mind a ${run.attempts.length} próbánál:\n\n${run.task}`,
+		tr(`Best-of-N összevetés. A feladat ugyanaz volt mind a ${run.attempts.length} próbánál:\n\n${run.task}`, `Best-of-N comparison. The task was the same for all ${run.attempts.length} attempts:\n\n${run.task}`),
 		...parts,
-		'Vessétek össze a próbákat: melyik oldja meg legjobban a feladatot (helyesség, teljesség, egyszerűség, kockázat, tesztek)? Mondjátok meg, melyiket választanátok és miért, és mi hiányzik belőle. A választás a felhasználóé.',
+		tr('Vessétek össze a próbákat: melyik oldja meg legjobban a feladatot (helyesség, teljesség, egyszerűség, kockázat, tesztek)? Mondjátok meg, melyiket választanátok és miért, és mi hiányzik belőle. A választás a felhasználóé.', 'Compare the attempts: which one solves the task best (correctness, completeness, simplicity, risk, tests)? Say which one you would choose and why, and what it lacks. The choice is the user\'s.'),
 	].join('\n\n');
 }
 
