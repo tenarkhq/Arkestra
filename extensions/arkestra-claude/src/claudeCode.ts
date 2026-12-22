@@ -226,12 +226,14 @@ export function openElsewhere(app: string, where?: string): Error {
 }
 
 /**
- * Claude Code's models (aliases for the latest of each) and its efforts, as `claude --help` lists them,
+ * Claude Code's models (aliases for the latest of each, and the two Opus versions by name) and its efforts, as `claude --help` lists them,
  * plus `ultracode` (`--effort ultracode`: a workflow on every task), which help does not list; not on Haiku.
  */
 export const CLAUDE_CHOICES: AgentChoices = {
 	models: [
 		{ id: 'opus', label: 'Opus', detail: 'the latest Opus', efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultracode'] },
+		{ id: 'claude-opus-5-6', label: 'Opus 5.6', efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultracode'] },
+		{ id: 'claude-opus-5-5', label: 'Opus 5.5', efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultracode'] },
 		{ id: 'sonnet', label: 'Sonnet', detail: 'the latest Sonnet', efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultracode'] },
 		{ id: 'fable', label: 'Fable', detail: 'the latest Fable', efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultracode'] },
 		{ id: 'haiku', label: 'Haiku', detail: 'the latest Haiku', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
@@ -465,6 +467,10 @@ export class ClaudeCodeAgent implements Agent {
 		const args = ['-p', prompt, '--output-format', 'stream-json', '--verbose', '--permission-mode', input.mode === 'plan' ? 'plan' : this.options.permissionMode];
 		if (session.sessionId) {
 			args.push('--resume', session.sessionId);
+		}
+		// A template room's documents are outside the project; without this the CLI refuses to write them.
+		if (input.folder && !this.options.spawn) {
+			args.push('--add-dir', input.folder);
 		}
 		args.push(...permissionArgs(this.options.permissionRules?.()));
 		// The thread's choice (AR38) wins over the setting; the effort goes only when one was chosen.

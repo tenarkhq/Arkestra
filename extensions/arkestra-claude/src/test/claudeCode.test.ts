@@ -166,7 +166,7 @@ test('the thread\'s model and effort go to the CLI; without a choice the setting
 	assert.deepEqual([after(chosen, '--model'), after(chosen, '--effort')], ['opus', 'max']);
 	assert.deepEqual([after(plain, '--model'), after(plain, '--effort')], [undefined, undefined]);
 	const models = (await agent.choices()).models.map(m => m.id);
-	assert.deepEqual(models, ['opus', 'sonnet', 'fable', 'haiku']);
+	assert.deepEqual(models, ['opus', 'claude-opus-5-6', 'claude-opus-5-5', 'sonnet', 'fable', 'haiku']);
 });
 
 test('Ultracode is an effort of Opus, Sonnet and Fable and goes to the CLI as --effort ultracode', async () => {
