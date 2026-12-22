@@ -273,6 +273,8 @@ test('existing threads (AR39): the list as sessions, newest first, rooms\' own t
 	const list = { data: [
 		{ id: 't1', preview: 'refactor the advisor\nand test', cwd: '/home/r/x', updatedAt: 1700000100 },
 		{ id: 't2', preview: '[You]\nhello from a room', updatedAt: 1700000300 },
+		{ id: 't4', preview: 'Közös szabályok és memória (Arkestra; minden agent ugyanezt kapja):\n\n…', updatedAt: 1700000400 },
+		{ id: 't5', preview: '[room] Codex joined and received the thread from the beginning.', updatedAt: 1700000500 },
 		{ id: 't3', preview: '', createdAt: '2026-11-14T10:00:00Z' },
 		{ nope: true },
 	] };
