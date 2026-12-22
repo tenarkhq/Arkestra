@@ -57,6 +57,8 @@ export interface SidebarModel {
 
 export interface SidebarStrings {
 	readonly newChat: string;
+	readonly templates: string;
+	readonly extensions: string;
 	readonly search: string;
 	readonly searchPlaceholder: string;
 	readonly boards: string;
@@ -99,7 +101,7 @@ export interface SidebarStrings {
 /** What the page sends back. */
 export type SidebarMessage =
 	| { type: 'ready' }
-	| { type: 'nav'; item: 'newChat' | 'boards' | 'artifacts' | 'machines' }
+	| { type: 'nav'; item: 'newChat' | 'templates' | 'boards' | 'artifacts' | 'machines' | 'extensions' }
 	| { type: 'open'; key: string }
 	| { type: 'thread'; action: 'pin' | 'unpin' | 'rename' | 'archive' | 'unarchive' | 'delete' | 'beside'; id: string; name?: string }
 	| { type: 'move'; id: string; section: string | null }
@@ -110,6 +112,8 @@ export type SidebarMessage =
 
 const ICONS = {
 	plus: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 3v10M3 8h10"/></svg>',
+	template: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="2.5" width="12" height="4" rx="1"/><rect x="2" y="9" width="5" height="4.5" rx="1"/><rect x="9" y="9" width="5" height="4.5" rx="1"/></svg>',
+	extensions: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="6" width="4.5" height="4.5" rx=".8"/><rect x="2" y="10.5" width="4.5" height="4" rx=".8"/><rect x="6.5" y="10.5" width="4.5" height="4" rx=".8"/><rect x="9.3" y="2.2" width="4.5" height="4.5" rx=".8"/></svg>',
 	search: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg>',
 	board: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="3" width="3.5" height="10" rx="1"/><rect x="6.5" y="3" width="3.5" height="7" rx="1"/><rect x="11" y="3" width="3" height="5" rx="1"/></svg>',
 	artifact: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/></svg>',
@@ -122,7 +126,7 @@ function esc(value: string): string {
 	return value.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', '\'': '&#39;' }[c]!));
 }
 
-export function sidebarHtml(nonce: string, s: SidebarStrings, fonts?: PageFonts): string {
+export function sidebarHtml(nonce: string, s: SidebarStrings, fonts?: PageFonts, brand?: { readonly mark: string; readonly version: string }): string {
 	const strings = JSON.stringify(s).replace(/</g, '\\u003c');
 	const nav = (id: string, icon: string, label: string, extra = '') =>
 		`<div class="it${id === 'newChat' ? ' new' : ''}" role="button" tabindex="${id === 'newChat' ? 0 : -1}" data-nav="${id}" data-key="nav:${id}">${icon}<span class="n">${esc(label)}</span>${extra}</div>`;
@@ -144,6 +148,11 @@ export function sidebarHtml(nonce: string, s: SidebarStrings, fonts?: PageFonts)
 	}
 	html, body { margin: 0; padding: 0; background: var(--vscode-sideBar-background); color: var(--fg); }
 	body { ${TYPE_CSS} font-size: 13px; font-weight: 400; padding: 10px 8px 16px; user-select: none; -webkit-user-select: none; }
+	#brand { position: fixed; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 8px; padding: 9px 16px 11px; background: var(--vscode-sideBar-background); border-top: 1px solid var(--vscode-sideBarSectionHeader-border, var(--vscode-widget-border, rgba(128,128,128,.2))); font-size: 12px; }
+	#brand svg { width: 22px; height: 22px; border-radius: 6px; flex: none; }
+	#brand b { font-weight: 600; }
+	#brand span { color: var(--vscode-descriptionForeground); }
+	body:has(#brand) { padding-bottom: 60px; }
 	#nav, #list { display: flex; flex-direction: column; gap: 2px; }
 	.it { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: 7px; color: var(--fg); white-space: nowrap; overflow: hidden; cursor: pointer; outline: none; flex: none; }
 	.it:hover, .it.menu-open { background: var(--hover); }
@@ -229,12 +238,15 @@ export function sidebarHtml(nonce: string, s: SidebarStrings, fonts?: PageFonts)
 </style></head><body>
 <div id="nav">
 	${nav('newChat', ICONS.plus, s.newChat)}
+	${nav('templates', ICONS.template, s.templates)}
 	${nav('search', ICONS.search, s.search, `<input class="q" type="text" spellcheck="false" placeholder="${esc(s.searchPlaceholder)}" aria-label="${esc(s.search)}">`)}
 	${nav('boards', ICONS.board, s.boards)}
 	${nav('artifacts', ICONS.artifact, s.artifacts)}
 	${nav('machines', ICONS.machine, s.machines, '<span class="k" id="machines"></span>')}
+	${nav('extensions', ICONS.extensions, s.extensions)}
 </div>
 <div id="list"></div>
+${brand ? `<div id="brand">${brand.mark}<b>Arkestra</b><span>v${esc(brand.version)}</span></div>` : ''}
 <template id="i-board">${ICONS.board}</template>
 <template id="i-artifact">${ICONS.artifact}</template>
 <template id="i-plus">${ICONS.plus}</template>
@@ -595,8 +607,7 @@ export function sidebarHtml(nonce: string, s: SidebarStrings, fonts?: PageFonts)
 			...(r.archived ? [] : [{ label: r.pinned ? S.unpin : S.pin, run: act(r.pinned ? 'unpin' : 'pin') }]),
 			{ label: S.rename, run: () => editName(it, r.title, name => post({ type: 'thread', action: 'rename', id: r.id, name })) },
 			{ label: r.archived ? S.restore : S.archive, run: act(r.archived ? 'unarchive' : 'archive') },
-			// A session no thread continues yet stays on its machine: nothing here to delete.
-			...(r.kind === 'thread' ? [{ label: S.delete, danger: true, run: act('delete') }] : []),
+			{ label: S.delete, danger: true, run: act('delete') },
 		];
 		const moveTo = () => [
 			{ label: '‹ ' + S.moveTo, back: true, sub: main },

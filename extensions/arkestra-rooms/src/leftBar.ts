@@ -88,6 +88,17 @@ export function uniqueSessions(listings: readonly AgentListing[]): SessionEntry[
 	return [...byKey.values()];
 }
 
+/** The sessions the user deleted from Arkestra's lists, `<cli>\n<sessionId>` to when (ms). */
+export type HiddenSessions = Readonly<Record<string, number>>;
+
+/** The key a deleted session is remembered by, whichever machine's listing shows it. */
+export const hiddenKey = sameSession;
+
+/** Without the sessions deleted here, until one is worked in again (a terminal, the vendor's app). */
+export function withoutHidden<S extends { readonly id: string; readonly updatedAt: string }>(agentId: string, sessions: readonly S[], hidden: HiddenSessions): readonly S[] {
+	return sessions.filter(s => !((hidden[hiddenKey(agentId, s.id)] ?? 0) >= time(s.updatedAt)));
+}
+
 const GROUP_ORDER = ['claude', 'codex'];
 const LAST = ['several', 'other'];
 

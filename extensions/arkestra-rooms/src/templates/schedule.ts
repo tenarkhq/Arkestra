@@ -30,6 +30,8 @@ export interface Setup {
 	readonly onlyNewCommits?: boolean;
 	/** The form's values, so the setup opens in the form again. */
 	readonly values?: Readonly<Record<string, string>>;
+	/** The model and effort each agent (by id) starts with; none: its own default. */
+	readonly choices?: Readonly<Record<string, { model?: string; effort?: string }>>;
 	readonly createdAt: number;
 	lastRun?: { readonly slot: number; readonly at: number; readonly started: boolean; readonly reason?: string; readonly roomId?: string; readonly head?: string };
 }

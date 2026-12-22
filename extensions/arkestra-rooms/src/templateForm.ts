@@ -1,14 +1,15 @@
 /*---------------------------------------------------------------------------------------------
- *  Arkestra. The new-room form of the room templates as a page of its own (the left bar's
- *  template button, /template, a board's "coding room"): type, the two agents, and what each
- *  type asks for, with the usual defaults. Start builds the room; a problem shows on the form.
+ *  Arkestra. The templates page (Templates in the left bar, /template, a board's "coding room"):
+ *  the saved templates and a new room from one. templatePage draws it; here its answers are
+ *  checked (templateSpec), a room starts, a template is saved, started or deleted.
  *--------------------------------------------------------------------------------------------*/
 
 import * as vscode from 'vscode';
 import { randomBytes } from 'node:crypto';
 import type { AgentRegistry } from './agent';
-import { FormRequests, formPage } from './pageForm';
-import { git, repoRoot } from './templates/gitio';
+import { FormRequests } from './pageForm';
+import { templatePage, type TemplatePageStrings } from './templatePage';
+import { git, githubRepo, repoRoot } from './templates/gitio';
 import type { TemplateType } from './templates/types';
 import { nextRun, scheduleOf, type Setup } from './templates/schedule';
 import { templateFormSpec, templateRequest, type TemplateContext, type TemplateFormStrings, type TemplateRequest } from './templateSpec';
@@ -22,6 +23,10 @@ const QUOTA_LIMIT = 80;
 
 /** The saved setups, which the room engine keeps and starts on their schedule. */
 export interface SetupsApi {
+	/** The workspaces the threads and saved templates already work in. */
+	repos(): Promise<readonly string[]>;
+	/** Opens and starts a room without saving its setup. */
+	open(request: TemplateRequest, project: string | undefined): Promise<void>;
 	list(): Promise<readonly Setup[]>;
 	save(setup: Omit<Setup, 'createdAt'>): Promise<void>;
 	remove(id: string): Promise<void>;
@@ -47,7 +52,8 @@ function strings(): TemplateFormStrings {
 		reviewer: vscode.l10n.t('Who reviews?'), firstReviews: vscode.l10n.t('{@first} reviews, {@second} fixes'), secondReviews: vscode.l10n.t('{@second} reviews, {@first} fixes'),
 		strict: vscode.l10n.t('What blocks a PASS?'), strictAll: vscode.l10n.t('Every open finding'), strictMajor: vscode.l10n.t('Only P0 and P1 findings'), strictCritical: vscode.l10n.t('Only P0 findings'),
 		base: vscode.l10n.t('Base branch'),
-		noRepo: vscode.l10n.t('Coding and audit rooms work in a git repository: open one as the workspace first.'),
+		repo: vscode.l10n.t('Repository'), repoHint: vscode.l10n.t('A folder on this machine, or a GitHub link: Arkestra clones it.'),
+		noRepo: vscode.l10n.t('Give a folder’s full path or a GitHub link.'),
 		brief: vscode.l10n.t('The brief'),
 		briefHint: vscode.l10n.t('Text, or an issue or PR link, #123 or a task number on the first line (the agents read it themselves).'),
 		coordinator: vscode.l10n.t('Who coordinates?'), firstCoordinates: vscode.l10n.t('The first agent coordinates'), secondCoordinates: vscode.l10n.t('The second agent coordinates'),
@@ -61,15 +67,37 @@ function strings(): TemplateFormStrings {
 		goal: vscode.l10n.t('After the audit'), goalDoc: vscode.l10n.t('Audit document only'), goalApprove: vscode.l10n.t('Fixes after my approval'),
 		goalP0: vscode.l10n.t('Fix P0 at once'), goalP1: vscode.l10n.t('Fix P0–P1 at once'), goalP2: vscode.l10n.t('Fix P0–P2 at once'), goalP3: vscode.l10n.t('Fix everything at once'),
 		auditTest: vscode.l10n.t('Test command run at the end of the fix'),
-		saveName: vscode.l10n.t('Save as a template (name)'), saveHint: vscode.l10n.t('Empty: only this one room. A saved template can also start by itself.'),
-		saveOnly: vscode.l10n.t('Save only'), saveStart: vscode.l10n.t('Save and start now'),
-		schedule: vscode.l10n.t('When should it start by itself?'), scheduleNone: vscode.l10n.t('Not scheduled'), scheduleOnce: vscode.l10n.t('Once'), scheduleDaily: vscode.l10n.t('Daily'), scheduleDays: vscode.l10n.t('On chosen days'),
-		days: vscode.l10n.t('Days'), dayNames: [vscode.l10n.t('Mon'), vscode.l10n.t('Tue'), vscode.l10n.t('Wed'), vscode.l10n.t('Thu'), vscode.l10n.t('Fri'), vscode.l10n.t('Sat'), vscode.l10n.t('Sun')],
-		date: vscode.l10n.t('Date'), time: vscode.l10n.t('Time (yours)'), nextStart: vscode.l10n.t('Next start: {0}', '{0}'),
-		skip: vscode.l10n.t('When should it be skipped?'),
-		skipQuota: vscode.l10n.t('When more than {0}% of an agent\'s quota is used', QUOTA_LIMIT), skipQuotaDetail: vscode.l10n.t('The list of saved templates shows the skip and its reason.'),
-		skipSame: vscode.l10n.t('When there is no new commit since the last run'), skipSameDetail: vscode.l10n.t('A scheduled audit looks only at what came since.'),
 		reviewTitle: vscode.l10n.t('Brief check · {0}'), codingTitle: vscode.l10n.t('Coding · {0}'), auditTitle: vscode.l10n.t('Code audit · {0}'), sinceTitle: vscode.l10n.t('since {0}'),
+	};
+}
+
+function pageStrings(): TemplatePageStrings {
+	return {
+		title: vscode.l10n.t('Templates'), saved: vscode.l10n.t('Saved templates'), start: vscode.l10n.t('Start'), remove: vscode.l10n.t('Delete'), edit: vscode.l10n.t('Open in the form'),
+		newRoom: vscode.l10n.t('New room'), needTwo: vscode.l10n.t('A template room needs two ready agents. Connect another agent first.'),
+		coding: vscode.l10n.t('Coding'), codingSub: vscode.l10n.t('Two in parallel, each on its own branch'),
+		audit: vscode.l10n.t('Code audit'), auditSub: vscode.l10n.t('With evidence, fixes if you want'),
+		review: vscode.l10n.t('Brief check'), reviewSub: vscode.l10n.t('One reviews, the other fixes'),
+		task: vscode.l10n.t('What is the task?'), taskHint: vscode.l10n.t('Text, or an issue or PR link, #123'),
+		focus: vscode.l10n.t('What should they focus on? (optional)'), focusHint: vscode.l10n.t('Empty: the whole repository'),
+		check: vscode.l10n.t('What should be checked, and against what?'), checkHint: vscode.l10n.t('The brief itself, or what to look for in the document below'),
+		source: vscode.l10n.t('The document (optional)'), sourceHint: vscode.l10n.t('A file path, or a GitHub file, issue or PR link'),
+		repo: vscode.l10n.t('Workspace'), repoHint: vscode.l10n.t('A folder’s full path, or a GitHub link'), repoOther: vscode.l10n.t('Another folder or a GitHub link…'), repoNone: vscode.l10n.t('None'), branch: vscode.l10n.t('Branch'),
+		agents: vscode.l10n.t('Agents'), swap: vscode.l10n.t('Swap the roles'),
+		coordinates: vscode.l10n.t('coordinates and merges'), works: vscode.l10n.t('works on slices'), leads: vscode.l10n.t('leads the audit'), audits: vscode.l10n.t('audits on its own'), standsBy: vscode.l10n.t('helps with the fixes'), reviews: vscode.l10n.t('reviews'), fixes: vscode.l10n.t('fixes'),
+		plan: vscode.l10n.t('Slice plan'), planNone: vscode.l10n.t('Starts at once'), planApprove: vscode.l10n.t('I approve it first'),
+		end: vscode.l10n.t('At the end'), verifyYes: vscode.l10n.t('The other verifies'), verifyNo: vscode.l10n.t('No verification'),
+		who: vscode.l10n.t('Who audits?'), both: vscode.l10n.t('Both'), onlyLead: vscode.l10n.t('Only the lead'),
+		after: vscode.l10n.t('After the audit'), afterDoc: vscode.l10n.t('Document'), afterAsk: vscode.l10n.t('Asks me'), afterFix: vscode.l10n.t('Fixes too'),
+		levels: vscode.l10n.t('What should it fix?'), all: vscode.l10n.t('Everything'),
+		scope: vscode.l10n.t('Scope'), scopeAll: vscode.l10n.t('Whole repository'), scopeSince: vscode.l10n.t('Changes since'), sinceHint: vscode.l10n.t('A branch, tag or commit'),
+		strict: vscode.l10n.t('What blocks a PASS?'), strictAll: vscode.l10n.t('Any finding'), strictMajor: vscode.l10n.t('P0 and P1'), strictCritical: vscode.l10n.t('Only P0'),
+		test: vscode.l10n.t('Test command at the end (optional)'),
+		name: vscode.l10n.t('A name, to keep it as a template'), schedule: vscode.l10n.t('Schedule'), none: vscode.l10n.t('none'), once: vscode.l10n.t('once'), daily: vscode.l10n.t('daily'), days: vscode.l10n.t('on days'),
+		dayNames: [vscode.l10n.t('Mon'), vscode.l10n.t('Tue'), vscode.l10n.t('Wed'), vscode.l10n.t('Thu'), vscode.l10n.t('Fri'), vscode.l10n.t('Sat'), vscode.l10n.t('Sun')],
+		time: vscode.l10n.t('Time'), date: vscode.l10n.t('Date'),
+		skip: vscode.l10n.t('Skip it when'), skipQuota: vscode.l10n.t('more than {0}% of an agent\'s quota is used', QUOTA_LIMIT), skipSame: vscode.l10n.t('there is no new commit since the last run'), next: vscode.l10n.t('Next start: {0}', '{0}'),
+		save: vscode.l10n.t('Save'), startRoom: vscode.l10n.t('Start the room'), saveStart: vscode.l10n.t('Save and start'), working: vscode.l10n.t('Working…'),
 	};
 }
 
@@ -86,10 +114,10 @@ export class TemplateFormPage implements vscode.Disposable {
 
 	async open(preset?: readonly string[], task?: { type?: TemplateType; brief?: string }, editing?: Setup): Promise<void> {
 		const saved = await this.setups?.list().catch(() => []) ?? [];
-		const ctx: TemplateContext = { ...await this.context(preset, task), ...(this.setups ? { saving: editing?.values ? { values: editing.values } : {} } : {}) };
+		const ctx: TemplateContext = { ...await this.context(preset, task), ...(this.setups ? { saving: true, repos: await this.setups.repos().catch(() => []) } : {}) };
 		const t = strings();
 		if (!this.panel) {
-			this.panel = vscode.window.createWebviewPanel(VIEW_TYPE, vscode.l10n.t('New template room'), vscode.ViewColumn.Active, { enableScripts: true, localResourceRoots: [FONT_ROOT] });
+			this.panel = vscode.window.createWebviewPanel(VIEW_TYPE, vscode.l10n.t('Templates'), vscode.ViewColumn.Active, { enableScripts: true, localResourceRoots: [FONT_ROOT] });
 			this.panel.iconPath = new vscode.ThemeIcon('organization');
 			const panel = this.panel;
 			const forms = new FormRequests(message => void panel.webview.postMessage(message), vscode.l10n.t('Required'));
@@ -107,16 +135,20 @@ export class TemplateFormPage implements vscode.Disposable {
 		}
 		const panel = this.panel;
 		const spec = templateFormSpec(ctx, t);
-		panel.webview.html = formPage({
+		const two = [...new Set([...(ctx.preset ?? []).filter(id => ctx.agents.some(a => a.id === id)), ...ctx.agents.map(a => a.id)])];
+		panel.webview.html = templatePage({
 			nonce: randomBytes(16).toString('base64'),
 			fonts: pageFonts(panel.webview),
-			spec,
-			rows: {
-				title: vscode.l10n.t('Saved templates'),
-				items: saved.map(s => ({ id: s.id, name: s.name, detail: setupLine(s), on: s.id === editing?.id })),
-				acts: [{ act: 'run', label: vscode.l10n.t('Start') }, { act: 'delete', label: vscode.l10n.t('Delete') }],
+			t: pageStrings(),
+			data: {
+				agents: ctx.agents, repos: ctx.repos ?? [], saving: !!this.setups,
+				setups: saved.map(s => ({ id: s.id, name: s.name, what: [kindName(s.request.type), repoName(s)].filter(Boolean).join(' · '), when: setupLine(s), timed: !!s.schedule && nextRun(s.schedule, Date.now()) !== null })),
+				...(editing ? { editing: editing.id } : {}),
+				values: editing?.values ?? {
+					type: ctx.task?.type ?? 'coding', ...(two[0] ? { first: two[0] } : {}), ...(two[1] ? { second: two[1] } : {}),
+					...(ctx.repo ? { repo: ctx.repo, base: ctx.branch || 'main' } : ctx.repos?.length ? { repo: ctx.repos[0] } : {}), ...(ctx.task?.brief ? { brief: ctx.task.brief } : {}),
+				},
 			},
-			...(ctx.agents.length < 2 ? { empty: vscode.l10n.t('A template room needs two ready agents. Connect another agent first.') } : {}),
 		});
 		if (ctx.agents.length < 2) {
 			return;
@@ -140,7 +172,7 @@ export class TemplateFormPage implements vscode.Disposable {
 					const skip = (v.skip ?? '').split(',');
 					const { saveOnly, ...values } = v;
 					const project = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-					await this.setups.save({ id, name, request: req, values, ...(project ? { project } : {}), ...(schedule ? { schedule, ...(skip.includes('quota') ? { quotaLimit: QUOTA_LIMIT } : {}), ...(skip.includes('same') ? { onlyNewCommits: true } : {}) } : {}) });
+					await this.setups.save({ id, name, request: req, values, ...(editing?.choices ? { choices: editing.choices } : {}), ...(project ? { project } : {}), ...(schedule ? { schedule, ...(skip.includes('quota') ? { quotaLimit: QUOTA_LIMIT } : {}), ...(skip.includes('same') ? { onlyNewCommits: true } : {}) } : {}) });
 					if (!saveOnly) {
 						await this.setups.run(id);
 					} else {
@@ -148,7 +180,7 @@ export class TemplateFormPage implements vscode.Disposable {
 					}
 					return undefined;
 				}
-				await this.start(req);
+				await (this.setups ? this.setups.open(req, vscode.workspace.workspaceFolders?.[0]?.uri.fsPath) : this.start(req));
 				return undefined;
 			} catch (error) {
 				return { message: vscode.l10n.t('The template room could not start: {0}', error instanceof Error ? error.message : String(error)) };
@@ -180,6 +212,7 @@ export class TemplateFormPage implements vscode.Disposable {
 				await this.open(undefined, undefined, setup);
 			}
 		} catch (error) {
+			void this.panel?.webview.postMessage({ type: 'rowDone' });
 			void vscode.window.showErrorMessage(vscode.l10n.t('The template room could not start: {0}', error instanceof Error ? error.message : String(error)));
 		}
 	}
@@ -189,7 +222,7 @@ export class TemplateFormPage implements vscode.Disposable {
 		const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
 		const repo = folder ? await repoRoot(folder).catch(() => undefined) : undefined;
 		const branch = repo ? (await git(repo, ['rev-parse', '--abbrev-ref', 'HEAD']).catch(() => ({ out: '' }))).out.trim() : '';
-		return { agents, ...(preset ? { preset } : {}), ...(task ? { task } : {}), ...(repo ? { repo } : {}), ...(branch ? { branch } : {}) };
+		return { agents, ...(preset ? { preset } : {}), ...(task ? { task } : {}), ...(repo ? { repo } : {}), ...(branch && branch !== 'HEAD' ? { branch } : {}) };
 	}
 }
 
@@ -202,4 +235,14 @@ function setupLine(s: Setup): string {
 		next ? vscode.l10n.t('next: {0}', at(next, zone)) : vscode.l10n.t('started by hand'),
 		...(s.lastRun ? [s.lastRun.started ? vscode.l10n.t('last: {0}', at(s.lastRun.at, zone)) : vscode.l10n.t('last: skipped, {0}', s.lastRun.reason ?? '')] : []),
 	].join(' · ');
+}
+
+function kindName(type: TemplateType): string {
+	return type === 'review' ? vscode.l10n.t('Brief check') : type === 'audit' ? vscode.l10n.t('Code audit') : vscode.l10n.t('Coding');
+}
+
+/** `owner/name` of the template's repository, or its folder's last two parts. */
+function repoName(s: Setup): string {
+	const repo = s.request.code?.repo ?? s.request.workspace;
+	return repo ? githubRepo(repo) ?? repo.split('/').slice(-2).join('/') : '';
 }

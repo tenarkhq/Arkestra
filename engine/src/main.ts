@@ -20,7 +20,7 @@ import { decide, fromAcpToolCall, type PermissionRequest } from '../../extension
 import { homedir } from 'node:os';
 import { readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { TemplateRun, type RunEvent } from '../../extensions/arkestra-rooms/src/templates/run';
-import { GitTemplateIO } from '../../extensions/arkestra-rooms/src/templates/gitio';
+import { GitTemplateIO, localRepo } from '../../extensions/arkestra-rooms/src/templates/gitio';
 import { templateState } from '../../extensions/arkestra-rooms/src/templates/open';
 import { LATE_MS, dueSlot, type Setup } from '../../extensions/arkestra-rooms/src/templates/schedule';
 import { newRoomState } from '../../extensions/arkestra-rooms/src/room';
@@ -28,6 +28,7 @@ import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Phone, type Question } from './phone';
+import { hiddenKey } from '../../extensions/arkestra-rooms/src/leftBar';
 import { suggestRule } from '../../extensions/arkestra-rooms/src/permissions';
 
 const SOCKET = process.env.ARKESTRA_ENGINE_SOCKET;
@@ -81,6 +82,9 @@ async function ask<T>(roomId: string, method: string, params: unknown): Promise<
 /** One room's saves one after another: two at once would race over the same temporary file. */
 const saving = new Map<string, Promise<void>>();
 function save(room: Room): void {
+	if (deleted.has(room.id)) {
+		return;
+	}
 	const next = (saving.get(room.id) ?? Promise.resolve()).then(() => store.save(room.state)).catch(e => console.error(`arkestra-engine: saving ${room.id}: ${(e as Error).message}`));
 	saving.set(room.id, next);
 	void next.finally(() => saving.get(room.id) === next && saving.delete(room.id));
@@ -107,6 +111,9 @@ function track(room: Room): Room {
 }
 
 async function roomOf(id: string): Promise<Room> {
+	if (deleted.has(id)) {
+		throw new Error(`no such room: ${id}`);
+	}
 	const known = rooms.get(id);
 	if (known) {
 		return known;
@@ -360,6 +367,16 @@ const headOf = (repo: string, base: string) => new Promise<string | undefined>(r
 	execFile('git', ['-C', repo, 'rev-parse', '--verify', `${base}^{commit}`], (err, out) => resolve(err ? undefined : out.trim())));
 
 /** Why a due run is skipped, or undefined to run it. */
+/** A setup whose repository is a GitHub link gets this machine's clone of it, brought up to date. */
+async function placed<S extends Pick<Setup, 'request' | 'project' | 'lastRun'>>(setup: S): Promise<S> {
+	const code = setup.request.code;
+	if (!code) {
+		return setup.request.workspace ? { ...setup, project: (await localRepo(setup.request.workspace, '', true)).repo } : setup;
+	}
+	const { repo, base } = await localRepo(code.repo, code.base);
+	return { ...setup, project: repo, request: { ...setup.request, code: { ...code, repo, base } } };
+}
+
 async function brake(setup: Setup, slot: number, now: number): Promise<string | undefined> {
 	if (now - slot > LATE_MS) {
 		return 'missed: the server was not running at the time';
@@ -373,9 +390,9 @@ async function brake(setup: Setup, slot: number, now: number): Promise<string | 
 			}
 		}
 	}
-	const repo = setup.request.code?.repo;
-	if (setup.onlyNewCommits && repo && setup.lastRun?.head) {
-		const head = await headOf(repo, setup.request.code!.base);
+	if (setup.onlyNewCommits && setup.request.code && setup.lastRun?.head) {
+		const code = (await placed(setup).catch(() => setup)).request.code!;
+		const head = await headOf(code.repo, code.base);
 		if (head && head === setup.lastRun.head) {
 			return 'no new commit since the last run';
 		}
@@ -384,7 +401,8 @@ async function brake(setup: Setup, slot: number, now: number): Promise<string | 
 }
 
 /** Opens a setup's room and starts it; the room id. */
-async function openSetup(setup: Pick<Setup, 'request' | 'project' | 'lastRun'>): Promise<string> {
+async function openSetup(saved: Pick<Setup, 'request' | 'project' | 'lastRun' | 'choices'>): Promise<string> {
+	const setup = await placed(saved);
 	const req = { ...setup.request };
 	// A repeated audit looks at what came since its last run.
 	if (req.audit && setup.lastRun?.head && !req.audit.since) {
@@ -394,6 +412,9 @@ async function openSetup(setup: Pick<Setup, 'request' | 'project' | 'lastRun'>):
 	for (const member of Object.values(req.members)) {
 		await room.invite(member.id);
 	}
+	if (setup.choices) {
+		room.state.choices = { ...setup.choices };
+	}
 	room.state.template = await templateState(req, room.id, roomFolder(room.id), setup.project ?? homedir());
 	room.touch();
 	await (await runOf(room.id, undefined)).start();
@@ -401,18 +422,33 @@ async function openSetup(setup: Pick<Setup, 'request' | 'project' | 'lastRun'>):
 }
 
 async function runSetup(setup: Setup, slot: number, started: boolean, reason?: string): Promise<string | undefined> {
-	const head = setup.request.code ? await headOf(setup.request.code.repo, setup.request.code.base) : undefined;
+	let head: string | undefined;
 	let roomId: string | undefined;
 	if (started) {
 		try {
+			const code = (await placed(setup)).request.code;
+			head = code ? await headOf(code.repo, code.base) : undefined;
 			roomId = await openSetup(setup);
 		} catch (e) {
 			started = false;
 			reason = (e as Error).message;
 		}
 	}
-	setup.lastRun = { slot, at: Date.now(), started, ...(reason ? { reason } : {}), ...(roomId ? { roomId } : {}), ...(head ? { head } : {}) };
+	setup.lastRun = { slot, at: Date.now(), started, ...(reason ? { reason } : {}), ...(roomId ? { roomId } : {}), ...(head ?? setup.lastRun?.head ? { head: head ?? setup.lastRun?.head } : {}) };
 	keepSetups();
+	return roomId;
+}
+
+/** A saved setup started by hand; its room id. */
+async function startSetup(id: string): Promise<string> {
+	const setup = setups.find(x => x.id === id);
+	if (!setup) {
+		throw new Error(`no such setup: ${id}`);
+	}
+	const roomId = await runSetup(setup, Date.now(), true);
+	if (!roomId) {
+		throw new Error(setup.lastRun?.reason ?? 'the room could not start');
+	}
 	return roomId;
 }
 
@@ -450,6 +486,43 @@ try {
 	// none kept yet: the first page sends its own
 }
 
+/** CLI sessions deleted from the lists; their files stay on their machine. */
+const HIDDEN_FILE = path.join(ROOMS!, '..', 'engine-hidden.json');
+let hidden: Record<string, number> = {};
+try {
+	hidden = JSON.parse(readFileSync(HIDDEN_FILE, 'utf8')) as Record<string, number>;
+} catch {
+	// none yet
+}
+function hide(keys: readonly string[]): void {
+	if (!keys.length) {
+		return;
+	}
+	// A turn's last lines may still be on their way to the file.
+	const at = Date.now() + 5_000;
+	hidden = { ...hidden, ...Object.fromEntries(keys.map(k => [k, at])) };
+	writeFileSync(`${HIDDEN_FILE}.tmp`, JSON.stringify(hidden), { mode: 0o600 });
+	renameSync(`${HIDDEN_FILE}.tmp`, HIDDEN_FILE);
+	broadcast({ event: 'hidden', hidden });
+}
+
+/** Rooms deleted since the start: a page that still holds one must not bring it back by saving it. */
+const deleted = new Set<string>();
+async function deleteRoom(id: string): Promise<void> {
+	const state = rooms.get(id)?.state ?? await store.load(id);
+	deleted.add(id);
+	running.get(id)?.abort();
+	runs.get(id)?.pause('deleted');
+	runs.delete(id);
+	rooms.delete(id);
+	phone.forget(id);
+	await saving.get(id);
+	await store.remove(id);
+	// The CLI sessions it continued go from the list with it; otherwise they would come back as rows of their own.
+	hide(Object.entries(state?.adopted ?? {}).map(([agentId, a]) => hiddenKey(agentId, a.session)));
+	broadcast({ event: 'removed', roomId: id });
+}
+
 // ---- the phone's page (through the login gate)
 
 const phone: Phone = new Phone({
@@ -477,6 +550,10 @@ const phone: Phone = new Phone({
 		return id.includes('@') || !spec ? undefined : (JSON.parse(spec) as AgentSpec).cwd ?? homedir();
 	},
 	folder: roomFolder,
+	hidden: () => hidden,
+	remove: deleteRoom,
+	setups: () => setups,
+	runSetup: async id => await startSetup(id),
 }, () => broadcast({ event: 'sessions' }));
 
 // ---- the methods a page calls
@@ -555,17 +632,8 @@ async function handle(peer: Peer, method: string, p: any): Promise<unknown> {
 			return setup;
 		}
 		case 'setups.delete': setups = setups.filter(x => x.id !== p.id); keepSetups(); return true;
-		case 'setups.run': {
-			const setup = setups.find(x => x.id === p.id);
-			if (!setup) {
-				throw new Error(`no such setup: ${p.id}`);
-			}
-			const roomId = await runSetup(setup, Date.now(), true);
-			if (!roomId) {
-				throw new Error(setup.lastRun?.reason ?? 'the room could not start');
-			}
-			return roomId;
-		}
+		case 'setups.open': return await openSetup({ request: p.request, ...(p.project ? { project: String(p.project) } : {}) });
+		case 'setups.run': return await startSetup(String(p.id));
 		case 'room.get': return (await roomOf(p.id).catch(() => undefined))?.state ?? null;
 		case 'room.create': {
 			const room = rooms.get(p.state.id) ?? track(new Room(p.state, registry));
@@ -574,8 +642,13 @@ async function handle(peer: Peer, method: string, p: any): Promise<unknown> {
 			broadcast({ event: 'room', state: room.state });
 			return room.state;
 		}
-		case 'room.delete': runs.get(p.id)?.pause('deleted'); runs.delete(p.id); rooms.delete(p.id); await store.remove(p.id); broadcast({ event: 'removed', roomId: p.id }); return true;
+		case 'room.delete': await deleteRoom(p.id); return true;
+		case 'sessions.hidden': return hidden;
+		case 'sessions.hide': hide((p.keys as unknown[]).filter((k): k is string => typeof k === 'string')); return true;
 		case 'room.update': {
+			if (deleted.has(p.state.id)) {
+				return true;
+			}
 			const known = rooms.get(p.state.id) ?? await roomOf(p.state.id).catch(() => undefined);
 			if (known) {
 				update(known, p.state);

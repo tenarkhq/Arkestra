@@ -40,10 +40,14 @@ notifications `{ event, ... }`:
   without shared memory. A permission question is different: it goes to every page, one opened later too
   (`permission.waiting`), the first answer counts (`permission.done` tells the rest), and it waits until then.
 
+- `sessions.hidden`, `sessions.hide`: the CLI sessions deleted from the lists (their files stay; one worked in again
+  shows again). Deleting a room hides the sessions it continued, and no page can bring the room back by saving it.
+- A template's repository may be a GitHub link: it is cloned to `~/repos/<owner>/<name>` with the account's `gh`
+  login and brought up to date before each room.
 - `sections.get`, `sections.set` (the left bar's sections: one list for every page and the phone).
 - `phone.*` (`engine/src/phone.ts`) makes what the phone page (`server/m`) shows: `phone.home`, `phone.thread`,
   `phone.open` (a CLI session as a thread), `phone.say`, `phone.stop`, `phone.new`, `phone.template`,
-  `phone.options`; `permission.answer` answers a question there. The gate passes only these on (`POST
+  `phone.options`, `phone.delete`, `phone.setup`; `permission.answer` answers a question there. The gate passes only these on (`POST
   /_arkestra/call`), and tells the page that something changed (`GET /_arkestra/events`).
 - A local agent's turn works in its thread's own project folder, whichever page or phone sent the message.
 

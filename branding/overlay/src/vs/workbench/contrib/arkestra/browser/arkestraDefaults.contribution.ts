@@ -80,7 +80,7 @@ viewsRegistry.onViewsRegistered(added => added.forEach(({ views }) => hide(views
 // ---- The simple layout, set once per profile ----------------------------------------------------
 
 /** Raised when the layout below changes, so existing installs get it once more. */
-const LAYOUT_VERSION = 3;
+const LAYOUT_VERSION = 4;
 /** The left bar: Arkestra's own view container (Pinned, Projects, Boards, Chats, Agents, Machines). */
 const LEFT_CONTAINER = 'workbench.view.extension.arkestra';
 const LAYOUT_KEY = 'arkestra.layout.version';
@@ -99,7 +99,7 @@ export const ARKESTRA_HIDDEN_PANEL_TABS: readonly string[] = [
 /** Right side: no Copilot chat tab. */
 export const ARKESTRA_HIDDEN_RIGHT_TABS: readonly string[] = ['workbench.panel.chat'];
 /** The tool views on the right side. */
-export const ARKESTRA_RIGHT_CONTAINERS: readonly string[] = ['workbench.view.explorer', 'workbench.view.search', 'workbench.view.scm'];
+export const ARKESTRA_RIGHT_CONTAINERS: readonly string[] = ['workbench.view.explorer', 'workbench.view.search', 'workbench.view.scm', 'workbench.view.extensions'];
 export const ARKESTRA_RIGHT_VIEWS: readonly string[] = ['arkestra.activity', 'arkestra.changes', 'arkestra.checkpoints'];
 
 type CachedTab = { id: string; pinned: boolean; visible: boolean; order?: number };

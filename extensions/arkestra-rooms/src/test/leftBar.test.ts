@@ -5,6 +5,7 @@
 
 import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
+import { hiddenKey, withoutHidden } from '../leftBar';
 import { agentGroups, groupOrder, machineCount, sessionRowId, threadGroup, uniqueSessions, type AgentListing, type GroupItem, rowState } from '../leftBar';
 import { layoutThreads } from '../sections';
 import type { ListedSession } from '../sessionHome';
@@ -187,4 +188,13 @@ test('sub-threads: the desktop-app ids are learned and kept, the same map when n
 	assert.deepEqual(once, { local_aaa: 'p1' });
 	assert.equal(learnHosts(once, listings), once);
 	assert.deepEqual(learnHosts({ local_old: 'o' }, listings), { local_old: 'o', local_aaa: 'p1' });
+});
+
+test('a deleted session stays out of every machine\'s listing until it is worked in again', () => {
+	const session = (id: string, updatedAt: string) => ({ id, title: id, updatedAt });
+	const hidden = { [hiddenKey('codex@dev', 's1')]: Date.parse('2026-12-22T10:00:00Z') };
+	const list = [session('s1', '2026-12-22T09:59:00Z'), session('s2', '2026-12-22T09:59:00Z')];
+	assert.deepEqual(withoutHidden('codex', list, hidden).map(s => s.id), ['s2']);
+	assert.deepEqual(withoutHidden('claude', list, hidden).map(s => s.id), ['s1', 's2']);
+	assert.deepEqual(withoutHidden('codex', [session('s1', '2026-12-22T10:01:00Z')], hidden).map(s => s.id), ['s1']);
 });

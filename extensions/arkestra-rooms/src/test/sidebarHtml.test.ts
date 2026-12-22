@@ -7,7 +7,7 @@ import * as assert from 'node:assert/strict';
 import { Script } from 'node:vm';
 import { sidebarHtml, type SidebarStrings } from '../sidebarHtml';
 
-const keys = ['newChat', 'search', 'searchPlaceholder', 'boards', 'artifacts', 'machines', 'pinned', 'newSection', 'archived', 'showOlder', 'showFewer', 'noChats', 'noMatch', 'more', 'running', 'moveTo', 'noSection', 'newSectionMenu', 'sectionName', 'pin', 'unpin', 'rename', 'archive', 'restore', 'delete', 'renameSection', 'moveUp', 'moveDown', 'deleteSection'];
+const keys = ['newChat', 'templates', 'extensions', 'search', 'searchPlaceholder', 'boards', 'artifacts', 'machines', 'pinned', 'newSection', 'archived', 'showOlder', 'showFewer', 'noChats', 'noMatch', 'more', 'running', 'moveTo', 'noSection', 'newSectionMenu', 'sectionName', 'pin', 'unpin', 'rename', 'archive', 'restore', 'delete', 'renameSection', 'moveUp', 'moveDown', 'deleteSection'];
 const strings = Object.fromEntries(keys.map(k => [k, k === 'newChat' ? 'New <b>chat</b> "x"' : k])) as unknown as SidebarStrings;
 
 test('the page runs only its own nonce, shows its strings escaped and its script compiles', () => {
@@ -36,11 +36,11 @@ test('section and thread names are typed in place in the left bar, never in an i
 	assert.doesNotMatch(html, /post\(\{ type: 'section', action: 'new' \}\)/);
 });
 
-test('session rows of the machines are rows like threads: menu and drag, but no Delete (the session stays on its machine)', () => {
+test('session rows of the machines are rows like threads: menu, drag and Delete (from the list; its file stays on its machine)', () => {
 	const html = sidebarHtml('NONCE123', strings);
 	assert.match(html, /const chat = r\.kind === 'thread' \|\| r\.kind === 'session';/);
 	assert.match(html, /it\.dataset\.menu = '1';/);
-	assert.match(html, /\.\.\.\(r\.kind === 'thread' \? \[\{ label: S\.delete, danger: true, run: act\('delete'\) \}\] : \[\]\)/);
+	assert.match(html, /\{ label: S\.delete, danger: true, run: act\('delete'\) \},/);
 	assert.match(html, /e\.target\.closest\('\.it\[data-menu\]'\)/, 'the right click menu opens on session rows too');
 	assert.match(html, /e\.target\.closest && e\.target\.closest\('\.it\[data-menu\]'\)/, 'session rows can be dragged into a section');
 });

@@ -63,6 +63,12 @@ export interface MachinesStrings {
 	readonly readingFolders: string;
 	readonly noFolders: string;
 	readonly couldNotReadFolder: string;
+	/** The upload box under the folder list: files dropped on it, or picked, go into the open folder. */
+	readonly dropHere: string;
+	readonly pickFiles: string;
+	readonly uploading: string;
+	readonly uploaded: string;
+	readonly uploadFailed: string;
 }
 
 /** What the page sends back. */
@@ -80,7 +86,12 @@ export type MachinesMessage =
 	| { type: 'hosts' }
 	/** The folder list: a folder's subfolders (empty `dir`: the default folder), a terminal in one. */
 	| { type: 'browse'; machine: string; dir: string }
-	| { type: 'terminalAt'; machine: string; dir: string };
+	| { type: 'terminalAt'; machine: string; dir: string }
+	/** An upload: what comes, then each file in pieces (base64), each answered with `uploadNext`, then the end. */
+	| { type: 'uploadStart'; id: string; machine: string; dir: string; files: string[] }
+	| { type: 'uploadPiece'; id: string; file: number; data: string }
+	| { type: 'uploadEnd'; id: string }
+	| { type: 'uploadCancel'; id: string };
 
 const ICONS = {
 	search: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg>',
@@ -219,6 +230,9 @@ export function machinesHtml(nonce: string, s: MachinesStrings, fonts?: PageFont
 	.fl .fo svg { width: 13px; height: 13px; color: var(--dim); flex: none; }
 	.fl .fn { color: var(--mute); font-size: 12px; padding: 6px; }
 	.fl .fn.bad { color: var(--bad); }
+	.fl .up { display: flex; align-items: center; gap: 8px; margin-top: 6px; padding: 14px 12px; border: 1px dashed var(--line); border-radius: 8px; color: var(--mute); font-size: 12px; }
+	.fl .up span { flex: 1; min-width: 0; }
+	.fl .up.drop { border-color: var(--accent, var(--vscode-focusBorder)); color: var(--fg); background: var(--hover); }
 	@media (max-width: 560px) { .page { padding: 18px 16px 28px; } .row, .err, .note, .mi { padding-left: 14px; } .row .go { display: none; } .mh .host { display: none; } }
 </style></head><body>
 <div class="page">
@@ -345,7 +359,13 @@ export function machinesHtml(nonce: string, s: MachinesStrings, fonts?: PageFont
 		if (browsing.parent) { box.append(item(browsing.parent, S.folderUp)); }
 		if (browsing.error) { box.append(el('div', 'fn bad', S.couldNotReadFolder.replace('{0}', browsing.error))); }
 		else if (!browsing.folders.length) { box.append(el('div', 'fn', S.noFolders)); }
+		const up = el('div', 'up');
+		up.dataset.up = '1';
+		const note = uploads && uploads.key === m.id + ' ' + browsing.dir ? uploads.note : '';
+		const pick = el('button', 'btn', S.pickFiles); pick.dataset.act = 'pickFiles'; pick.dataset.id = m.id; pick.disabled = !!(uploads && uploads.id);
+		up.append(el('span', '', note || S.dropHere), pick);
 		for (const d of browsing.folders) { box.append(item(d, d.replace(/\\/+$/, '').split('/').pop() || d)); }
+		if (browsing.dir && !browsing.error) { box.append(up); }
 		return box;
 	}
 
@@ -464,6 +484,65 @@ export function machinesHtml(nonce: string, s: MachinesStrings, fonts?: PageFont
 	});
 	list.addEventListener('keydown', e => { if (e.key === 'Escape' && editing && e.target.closest('[data-form]')) { e.preventDefault(); editing = null; draw(); } });
 
+	// ---- uploads: the page holds the files' bytes (a browser gives no path), so it sends them in pieces
+	let uploads = null;
+	const PIECE = 1 << 20;
+	const waiters = new Map();
+	const base64 = blob => new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(String(r.result).split(',')[1] || ''); r.onerror = () => reject(r.error); r.readAsDataURL(blob); });
+	const entryFiles = async (entry, base) => {
+		if (entry.isFile) { return [{ path: base + entry.name, file: await new Promise((ok, no) => entry.file(ok, no)) }]; }
+		const reader = entry.createReader(), out = [];
+		for (;;) {
+			const some = await new Promise((ok, no) => reader.readEntries(ok, no));
+			if (!some.length) { return out; }
+			for (const e of some) { out.push(...await entryFiles(e, base + entry.name + '/')); }
+		}
+	};
+	async function upload(machineId, dir, files) {
+		if (!files.length || (uploads && uploads.id)) { return; }
+		const id = String(Date.now()), key = machineId + ' ' + dir;
+		const say = (note, busy) => { uploads = { key, note, id: busy ? id : '' }; draw(); };
+		const ask = m => new Promise((ok, no) => { waiters.set(id, a => a.error === undefined ? ok(a) : no(new Error(a.error))); post(m); });
+		const total = files.reduce((n, f) => n + f.file.size, 0) || 1;
+		let sent = 0;
+		try {
+			say(S.uploading.replace('{0}', files[0].path).replace('{1}', '0'), true);
+			if ((await ask({ type: 'uploadStart', id, machine: machineId, dir, files: files.map(f => f.path) })).no) { say('', false); return; }
+			for (let i = 0; i < files.length; i++) {
+				for (let at = 0; at < files[i].file.size; at += PIECE) {
+					const piece = files[i].file.slice(at, at + PIECE);
+					await ask({ type: 'uploadPiece', id, file: i, data: await base64(piece) });
+					sent += piece.size;
+					say(S.uploading.replace('{0}', files[i].path).replace('{1}', String(Math.round(100 * sent / total))), true);
+				}
+			}
+			await ask({ type: 'uploadEnd', id });
+			say(S.uploaded.replace('{0}', files.length === 1 ? files[0].path : String(files.length)), false);
+			if (browsing && browsing.id === machineId && browsing.dir === dir) { post({ type: 'browse', machine: machineId, dir }); }
+		} catch (error) {
+			post({ type: 'uploadCancel', id });
+			say(S.uploadFailed.replace('{0}', error && error.message || String(error)), false);
+		} finally { waiters.delete(id); }
+	}
+	const box = e => browsing && browsing.dir && !browsing.error && e.target.closest && e.target.closest('.fl');
+	document.addEventListener('dragover', e => { const at = box(e); e.preventDefault(); e.dataTransfer.dropEffect = at ? 'copy' : 'none'; document.querySelector('.up')?.classList.toggle('drop', !!at); });
+	document.addEventListener('dragleave', e => { if (!e.relatedTarget) { document.querySelector('.up')?.classList.remove('drop'); } });
+	document.addEventListener('drop', async e => {
+		e.preventDefault();
+		document.querySelector('.up')?.classList.remove('drop');
+		if (!box(e)) { return; }
+		const machineId = browsing.id, dir = browsing.dir;
+		// Entries carry whole folders; they have to be taken before the first await.
+		const entries = [...e.dataTransfer.items].map(i => i.kind === 'file' && i.webkitGetAsEntry ? i.webkitGetAsEntry() : null).filter(Boolean);
+		const plain = [...e.dataTransfer.files].map(file => ({ path: file.name, file }));
+		const files = entries.length ? (await Promise.all(entries.map(x => entryFiles(x, '')))).flat() : plain;
+		upload(machineId, dir, files);
+	});
+	const picker = document.createElement('input');
+	picker.type = 'file'; picker.multiple = true; picker.id = 'picker'; picker.hidden = true;
+	document.body.append(picker);
+	picker.addEventListener('change', () => { const files = [...picker.files].map(file => ({ path: file.name, file })); picker.value = ''; if (browsing) { upload(browsing.id, browsing.dir, files); } });
+
 	function toggle(id) {
 		const i = st.folded.indexOf(id);
 		if (i >= 0) { st.folded.splice(i, 1); } else { st.folded.push(id); }
@@ -483,8 +562,9 @@ export function machinesHtml(nonce: string, s: MachinesStrings, fonts?: PageFont
 			else if (act === 'removeYes') { confirming = ''; draw(); post({ type: 'remove', machine: id }); }
 			else if (act === 'edit' && m) { openForm(id, m); }
 			else if (act === 'formCancel') { editing = null; draw(); }
-			else if (act === 'openFolder' && m && !m.local) { browsing = { id, dir: '', folders: [], loading: true }; editing = null; confirming = ''; draw(); post({ type: 'browse', machine: id, dir: '' }); }
+			else if (act === 'openFolder' && m && (!m.local || model.walkLocal)) { browsing = { id, dir: '', folders: [], loading: true }; editing = null; confirming = ''; draw(); post({ type: 'browse', machine: id, dir: '' }); }
 			else if (act === 'browseTo') { browsing = { id, dir: t.dataset.dir, folders: [], loading: true }; draw(); list.querySelector('[data-act="browseCancel"]')?.focus(); post({ type: 'browse', machine: id, dir: t.dataset.dir }); }
+			else if (act === 'pickFiles') { picker.click(); }
 			else if (act === 'browseCancel') { browsing = null; draw(); }
 			else if (act === 'terminalHere' && browsing && browsing.dir) { post({ type: 'terminalAt', machine: id, dir: browsing.dir }); browsing = null; draw(); }
 			else { post({ type: act, machine: id }); }
@@ -515,6 +595,8 @@ export function machinesHtml(nonce: string, s: MachinesStrings, fonts?: PageFont
 		} else if (m && m.type === 'saved' && editing && editing.id === m.machine) {
 			if (m.error) { editing.busy = false; editing.error = m.error; editing.field = m.field || ''; draw(); }
 			else { editing = null; draw(); }
+		} else if (m && m.type === 'uploadNext') {
+			waiters.get(m.id)?.(m);
 		} else if (m && m.type === 'hosts') {
 			hosts = m.hosts || [];
 			if (editing) { draw(); }

@@ -73,7 +73,7 @@ interface RoomThread {
 }
 
 /** A first message Arkestra wrote (`[Author]` and the text): that thread is already a room. */
-const ARKESTRA_FIRST = /^\[[^\]\n]{1,60}\]\n/;
+const ARKESTRA_FIRST = /^\[(?:[^\]\n]{1,60}\]\n|room\] )/;
 
 const isoTime = (t: unknown): string | undefined => typeof t === 'number' ? new Date(t < 1e12 ? t * 1000 : t).toISOString()
 	: typeof t === 'string' && !Number.isNaN(Date.parse(t)) ? new Date(t).toISOString() : undefined;

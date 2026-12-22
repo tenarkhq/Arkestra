@@ -7,6 +7,7 @@
 
 import { execFile, spawn } from 'node:child_process';
 import { appendFile, mkdir, readFile, stat } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import * as path from 'node:path';
 import type { LandResult, TemplateIO, WorkTreeState } from './engine';
 import type { Role } from './signals';
@@ -49,6 +50,55 @@ export async function excludeArkestraFolder(folder: string): Promise<void> {
 		await mkdir(path.dirname(exclude), { recursive: true });
 		await appendFile(exclude, `${current && !current.endsWith('\n') ? '\n' : ''}/.arkestra/\n`);
 	}
+}
+
+/** `owner/name` of a GitHub link (https, ssh or the bare address); undefined for a folder. */
+export function githubRepo(text: string): string | undefined {
+	const m = /^(?:https?:\/\/(?:www\.)?github\.com\/|git@github\.com:|github\.com\/)([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:\/.*)?$/i.exec(text.trim());
+	return m && !/^\.+$/.test(m[1]) && !/^\.+$/.test(m[2]) ? `${m[1]}/${m[2]}` : undefined;
+}
+
+// GitHub's own CLI hands git its login, so no token is written into the clone.
+const GH_LOGIN = ['-c', 'credential.https://github.com.helper=', '-c', 'credential.https://github.com.helper=!gh auth git-credential'];
+const cloning = new Map<string, Promise<unknown>>();
+
+/**
+ * The repository on this machine: a folder as it is; a GitHub link as a clone under `~/repos/<owner>/<name>`, made
+ * at first and brought up to date after that. An empty `base` is the repository's own default branch.
+ * `anyFolder`: a folder outside git will do too.
+ */
+export async function localRepo(repo: string, base: string, anyFolder = false, home = homedir()): Promise<{ repo: string; base: string }> {
+	const name = githubRepo(repo);
+	if (!name) {
+		if (!(await stat(repo).then(s => s.isDirectory(), () => false))) {
+			throw new Error(`There is no such folder: ${repo}`);
+		}
+		if (anyFolder) {
+			return { repo, base };
+		}
+		return { repo, base: base || (await must(repo, ['rev-parse', '--abbrev-ref', 'HEAD'])) };
+	}
+	const dir = path.join(home, 'repos', name);
+	// Two rooms starting on the same repository share one clone and one update.
+	const work = (cloning.get(dir) ?? Promise.resolve()).catch(() => undefined).then(async () => {
+		if (!(await stat(path.join(dir, '.git')).then(() => true, () => false))) {
+			await mkdir(path.dirname(dir), { recursive: true });
+			const made = await git(path.dirname(dir), [...GH_LOGIN, 'clone', '--quiet', '--', `https://github.com/${name}.git`, dir], 15 * 60_000);
+			if (!made.ok) {
+				const why = made.err.trim().split('\n').at(-1) ?? '';
+				throw new Error(/Authentication|could not read|not found|403|terminal prompts/i.test(made.err) ? `GitHub does not give ${name} to this account. Sign in once in the terminal: gh auth login (${why})` : `${name}: ${why}`);
+			}
+		}
+		await must(dir, [...GH_LOGIN, 'fetch', '--quiet', '--prune', 'origin']);
+		const branch = base || (await must(dir, ['rev-parse', '--abbrev-ref', 'origin/HEAD'])).replace(/^origin\//, '');
+		// The clone's own folder stays on the base branch; only a clean fast-forward moves it.
+		if ((await git(dir, ['checkout', '--quiet', branch])).ok) {
+			await git(dir, ['merge', '--ff-only', '--quiet', `origin/${branch}`]);
+		}
+		return branch;
+	});
+	cloning.set(dir, work);
+	return { repo: dir, base: await work };
 }
 
 /** Creates the two work trees on their own branches from `base`; reuses them when they exist. */
