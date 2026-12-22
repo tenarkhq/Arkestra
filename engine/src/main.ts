@@ -21,6 +21,10 @@ import { homedir } from 'node:os';
 import { readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { TemplateRun, type RunEvent } from '../../extensions/arkestra-rooms/src/templates/run';
 import { GitTemplateIO } from '../../extensions/arkestra-rooms/src/templates/gitio';
+import { templateState } from '../../extensions/arkestra-rooms/src/templates/open';
+import { LATE_MS, dueSlot, type Setup } from '../../extensions/arkestra-rooms/src/templates/schedule';
+import { newRoomState } from '../../extensions/arkestra-rooms/src/room';
+import { execFile } from 'node:child_process';
 
 const SOCKET = process.env.ARKESTRA_ENGINE_SOCKET;
 const ROOMS = process.env.ARKESTRA_ROOMS_DIR;
@@ -253,6 +257,109 @@ async function runOf(id: string, peer: Peer | undefined): Promise<TemplateRun> {
 	return run;
 }
 
+// ---- saved setups and their schedule: a due one opens its room here, with no page needed
+
+const SETUPS_FILE = path.join(ROOMS!, '..', 'engine-setups.json');
+let setups: Setup[] = [];
+try {
+	setups = JSON.parse(readFileSync(SETUPS_FILE, 'utf8')) as Setup[];
+} catch {
+	// none saved yet
+}
+function keepSetups(): void {
+	try {
+		writeFileSync(`${SETUPS_FILE}.tmp`, JSON.stringify(setups), { mode: 0o600 });
+		renameSync(`${SETUPS_FILE}.tmp`, SETUPS_FILE);
+	} catch (e) {
+		console.error(`arkestra-engine: keeping the setups: ${(e as Error).message}`);
+	}
+	broadcast({ event: 'setups', setups });
+}
+
+const headOf = (repo: string, base: string) => new Promise<string | undefined>(resolve =>
+	execFile('git', ['-C', repo, 'rev-parse', '--verify', `${base}^{commit}`], (err, out) => resolve(err ? undefined : out.trim())));
+
+/** Why a due run is skipped, or undefined to run it. */
+async function brake(setup: Setup, slot: number, now: number): Promise<string | undefined> {
+	if (now - slot > LATE_MS) {
+		return 'missed: the server was not running at the time';
+	}
+	if (setup.quotaLimit !== undefined) {
+		for (const member of Object.values(setup.request.members)) {
+			const windows = await registry.get(member.id)?.quota?.().catch(() => undefined) ?? [];
+			const full = windows.find(w => w.usedPercent >= setup.quotaLimit!);
+			if (full) {
+				return `quota: ${member.name} ${full.label} ${Math.round(full.usedPercent)}%`;
+			}
+		}
+	}
+	const repo = setup.request.code?.repo;
+	if (setup.onlyNewCommits && repo && setup.lastRun?.head) {
+		const head = await headOf(repo, setup.request.code!.base);
+		if (head && head === setup.lastRun.head) {
+			return 'no new commit since the last run';
+		}
+	}
+	return undefined;
+}
+
+/** Opens a setup's room and starts it; the room id. */
+async function openSetup(setup: Setup): Promise<string> {
+	const req = { ...setup.request };
+	// A repeated audit looks at what came since its last run.
+	if (req.audit && setup.lastRun?.head && !req.audit.since) {
+		req.audit = { ...req.audit, since: setup.lastRun.head };
+	}
+	const room = track(new Room(newRoomState(req.title, setup.project), registry));
+	for (const member of Object.values(req.members)) {
+		await room.invite(member.id);
+	}
+	room.state.template = await templateState(req, room.id, path.join(ROOMS!, '..', 'room-files', room.id), setup.project ?? homedir());
+	room.touch();
+	await (await runOf(room.id, undefined)).start();
+	return room.id;
+}
+
+async function runSetup(setup: Setup, slot: number, started: boolean, reason?: string): Promise<string | undefined> {
+	const head = setup.request.code ? await headOf(setup.request.code.repo, setup.request.code.base) : undefined;
+	let roomId: string | undefined;
+	if (started) {
+		try {
+			roomId = await openSetup(setup);
+		} catch (e) {
+			started = false;
+			reason = (e as Error).message;
+		}
+	}
+	setup.lastRun = { slot, at: Date.now(), started, ...(reason ? { reason } : {}), ...(roomId ? { roomId } : {}), ...(head ? { head } : {}) };
+	keepSetups();
+	return roomId;
+}
+
+let checking = false;
+async function checkSchedules(): Promise<void> {
+	if (checking) {
+		return;
+	}
+	checking = true;
+	try {
+		const now = Date.now();
+		for (const setup of setups) {
+			const slot = dueSlot(setup, now);
+			if (slot === null) {
+				continue;
+			}
+			const reason = await brake(setup, slot, now);
+			await runSetup(setup, slot, !reason, reason);
+		}
+	} catch (e) {
+		console.error(`arkestra-engine: schedule: ${(e as Error).message}`);
+	} finally {
+		checking = false;
+	}
+}
+setInterval(() => void checkSchedules(), 30_000).unref();
+
 // ---- the methods a page calls
 
 type Sink = (agent: Agent, event: AgentEvent | { kind: 'start' } | { kind: 'end' }) => void;
@@ -304,6 +411,21 @@ async function handle(peer: Peer, method: string, p: any): Promise<unknown> {
 		case 'template.word': { const run = await runOf(p.id, peer); await run.word(p.word); return status(run); }
 		case 'template.pause': runs.get(p.id)?.pause(p.reason); return status(runs.get(p.id));
 		case 'template.status': return status(runs.get(p.id));
+		case 'setups.list': return setups;
+		case 'setups.save': {
+			const setup = { ...(p.setup as Setup), createdAt: setups.find(x => x.id === p.setup.id)?.createdAt ?? Date.now(), lastRun: setups.find(x => x.id === p.setup.id)?.lastRun };
+			setups = [...setups.filter(x => x.id !== setup.id), setup];
+			keepSetups();
+			return setup;
+		}
+		case 'setups.delete': setups = setups.filter(x => x.id !== p.id); keepSetups(); return true;
+		case 'setups.run': {
+			const setup = setups.find(x => x.id === p.id);
+			if (!setup) {
+				throw new Error(`no such setup: ${p.id}`);
+			}
+			return await runSetup(setup, Date.now(), true);
+		}
 		case 'room.get': return (await roomOf(p.id).catch(() => undefined))?.state ?? null;
 		case 'room.create': {
 			const room = rooms.get(p.state.id) ?? track(new Room(p.state, registry));

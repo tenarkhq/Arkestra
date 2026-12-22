@@ -14,7 +14,7 @@ import { RoomStore } from './store';
 import { EngineClient, EngineStore, RemoteRoom, RemoteRun, UnreachableStore } from './remoteRoom';
 import { SessionFollow } from './sessionFollow';
 import { laneAgent, laneEntries, type LaneEntry } from './lanes';
-import { copyFile, mkdir, readFile, stat } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { statSync } from 'node:fs';
 import { progressItems, taskRooms, type TaskRoom } from './tasks';
 import { TURN_TEXT, turnState, workHtml } from './work';
@@ -33,11 +33,11 @@ import { BestOfN } from './bestUi';
 import { ArtifactGallery } from './artifactsUi';
 import { SidebarView, machineNames } from './sidebarView';
 import { contextPercent, ringSvg, statusText, tightestLimit, usageLine, formatTokens } from './usage';
-import { GitTemplateIO, createWorkTrees } from './templates/gitio';
+import { GitTemplateIO } from './templates/gitio';
+import { templateState } from './templates/open';
 import { TemplateRun, type RunHandle } from './templates/run';
 import { matches } from './sections';
 import type { Role } from './templates/signals';
-import type { CodeState, ReviewState, TemplateState } from './templates/types';
 import { ROOM_ID_KEY, ROOM_SCHEME, historyTurns, projectName, roomIdFromHistory, roomIdFromSessionPath, summarize, titleFrom, type ProjectThreads, type ThreadSummary } from './threads';
 import { rowState, type RowState } from './leftBar';
 import { ThreadViews } from './threadView';
@@ -1228,34 +1228,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 			await room.invite(req.members[role].id);
 		}
 		const folder = path.join(context.globalStorageUri.fsPath, 'room-files', room.id);
-		await mkdir(folder, { recursive: true });
-		let review: ReviewState | undefined;
-		if (req.review) {
-			const project = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? '';
-			const local = req.review.source && !/^https?:/.test(req.review.source) ? path.resolve(project, req.review.source) : undefined;
-			const isFile = local ? await stat(local).then(st => st.isFile(), () => false) : false;
-			if (local && isFile) {
-				await copyFile(local, path.join(folder, 'v1.md'));
-			}
-			review = {
-				reviewer: req.review.reviewer,
-				prompt: req.review.source && !isFile ? `${req.review.prompt}\n\nAz anyag: ${req.review.source}` : req.review.prompt,
-				...(req.review.source ? { source: req.review.source } : {}),
-				version: isFile ? 1 : 0,
-				strict: req.review.strict,
-			};
-		}
-		let code: CodeState | undefined;
-		if (req.code) {
-			const trees = await createWorkTrees(req.code.repo, req.code.base, room.id, { A: req.members.A.name, B: req.members.B.name });
-			code = { ...req.code, ...trees };
-		}
-		const state: TemplateState = {
-			type: req.type, members: req.members, folder, rounds: 0, max: req.max, briefed: {}, waiting: {},
-			...(review ? { review } : {}),
-			...(code ? { code } : {}),
-			...(req.audit ? { audit: { ...req.audit, phase: 'audit' as const, done: {} } } : {}),
-		};
+		const state = await templateState(req, room.id, folder, vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? '');
 		room.state.template = state;
 		await store.save(room.state);
 		await ensureRun(room)!.start();
