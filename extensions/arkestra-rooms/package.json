@@ -2,7 +2,7 @@
   "name": "arkestra-rooms",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.9.2",
+  "version": "0.9.3",
   "publisher": "vscode",
   "license": "MIT",
   "engines": {
@@ -561,6 +561,21 @@
     "configuration": {
       "title": "Arkestra",
       "properties": {
+        "arkestra.rooms.language": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "en",
+            "hu"
+          ],
+          "default": "auto",
+          "markdownDescription": "%rooms.language%",
+          "enumDescriptions": [
+            "%rooms.language.auto%",
+            "English",
+            "Magyar"
+          ]
+        },
         "arkestra.permissions.machines": {
           "type": "object",
           "scope": "application",

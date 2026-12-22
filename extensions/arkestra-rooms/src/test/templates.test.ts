@@ -16,6 +16,9 @@ import { GitTemplateIO, createWorkTrees } from '../templates/gitio';
 import { TemplateRun } from '../templates/run';
 import { auditFindings, codeSignal, pickFindings, questionOf, terminalLine, verdictOf, type Role } from '../templates/signals';
 import type { TemplateState } from '../templates/types';
+import { setRoomLanguage } from '../language';
+
+setRoomLanguage('hu');
 
 test('signals: the last line outside code blocks, verdicts, findings and picks', () => {
 	assert.equal(codeSignal('Kész a szelet.\n\n[SZELET KÉSZ]\n'), 'SZELET KÉSZ');

@@ -90,7 +90,7 @@ export function withImages(text: string, images: readonly SessionImage[], store:
 		if ('url' in image) {
 			return /^https:\/\/\S+$/i.test(image.url) ? imageMarkdown(image.url) : '';
 		}
-		return 'path' in image ? imageMarkdown(image.path) : '[kép]';
+		return 'path' in image ? imageMarkdown(image.path) : '[picture]';
 	}).filter(Boolean);
 	return [text.trim(), refs.join('\n')].filter(Boolean).join('\n\n');
 }

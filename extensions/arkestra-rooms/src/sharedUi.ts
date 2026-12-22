@@ -4,6 +4,7 @@
  *  them; agents' [EMLÉK] lines are added to the project memory (the user's without a project).
  *--------------------------------------------------------------------------------------------*/
 
+import { tr } from './language';
 import * as vscode from 'vscode';
 import { appendFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
@@ -59,13 +60,13 @@ export class SharedContext implements vscode.Disposable {
 		const read = (file?: string) => file ? readFile(file, 'utf8').catch(() => '') : Promise.resolve('');
 		const [userRules, agentsMd, claudeMd, projectRules, projectMemory, userMemory] = await Promise.all([read(f.userRules), read(f.agentsMd), read(f.claudeMd), read(f.projectRules), read(f.projectMemory), read(f.userMemory)]);
 		const sources: SharedSource[] = [
-			{ kind: 'rules', label: 'Szabályok · felhasználó', text: userRules },
-			{ kind: 'rules', label: 'Szabályok · projekt (AGENTS.md)', text: agentsMd },
+			{ kind: 'rules', label: tr('Szabályok · felhasználó', 'Rules · user'), text: userRules },
+			{ kind: 'rules', label: tr('Szabályok · projekt (AGENTS.md)', 'Rules · project (AGENTS.md)'), text: agentsMd },
 			// CLAUDE.md often only points at AGENTS.md; the same text is not sent twice.
-			{ kind: 'rules', label: 'Szabályok · projekt (CLAUDE.md)', text: claudeMd.trim() === agentsMd.trim() ? '' : claudeMd },
-			{ kind: 'rules', label: 'Szabályok · projekt (.arkestra/rules.md)', text: projectRules },
-			{ kind: 'memory', label: 'Memória · felhasználó', text: userMemory },
-			{ kind: 'memory', label: 'Memória · projekt', text: projectMemory },
+			{ kind: 'rules', label: tr('Szabályok · projekt (CLAUDE.md)', 'Rules · project (CLAUDE.md)'), text: claudeMd.trim() === agentsMd.trim() ? '' : claudeMd },
+			{ kind: 'rules', label: tr('Szabályok · projekt (.arkestra/rules.md)', 'Rules · project (.arkestra/rules.md)'), text: projectRules },
+			{ kind: 'memory', label: tr('Memória · felhasználó', 'Memory · user'), text: userMemory },
+			{ kind: 'memory', label: tr('Memória · projekt', 'Memory · project'), text: projectMemory },
 		];
 		return sharedBlock(sources);
 	}
@@ -80,7 +81,7 @@ export class SharedContext implements vscode.Disposable {
 			return [];
 		}
 		await this.prepare(file);
-		const header = current ? '' : '# Közös memória\n\nMinden agent megkapja. Szerkeszthető; egy sor egy megjegyzés.\n\n';
+		const header = current ? '' : tr('# Közös memória\n\nMinden agent megkapja. Szerkeszthető; egy sor egy megjegyzés.\n\n', '# Shared memory\n\nEvery agent gets it. You can edit it; one line is one note.\n\n');
 		const lines = fresh.map(t => memoryEntry(t, author, new Date())).join('\n');
 		await appendFile(file, `${header}${current && !current.endsWith('\n') ? '\n' : ''}${lines}\n`);
 		return fresh;
@@ -116,7 +117,7 @@ export class SharedContext implements vscode.Disposable {
 		}
 		if (!(await stat(pick.file).then(() => true, () => false))) {
 			await this.prepare(pick.file);
-			await writeFile(pick.file, kind === 'rules' ? '# Szabályok minden agentnek\n\n' : '# Közös memória\n\n');
+			await writeFile(pick.file, kind === 'rules' ? tr('# Szabályok minden agentnek\n\n', '# Rules for every agent\n\n') : tr('# Közös memória\n\n', '# Shared memory\n\n'));
 		}
 		await vscode.window.showTextDocument(vscode.Uri.file(pick.file));
 	}

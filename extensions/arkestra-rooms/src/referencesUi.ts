@@ -5,6 +5,7 @@
  *  The '@' completion offers the kinds, then files and threads.
  *--------------------------------------------------------------------------------------------*/
 
+import { tr } from './language';
 import * as vscode from 'vscode';
 import { execFile } from 'node:child_process';
 import type { RoomState } from './room';
@@ -69,7 +70,7 @@ export class References implements vscode.Disposable {
 			try {
 				const a = await this.resolve(ref, roomId);
 				attachments.push(a);
-				notes.push(`${ref.token}${a.truncated ? ' (levágva)' : ''}`);
+				notes.push(`${ref.token}${a.truncated ? tr(' (levágva)', ' (cut)') : ''}`);
 			} catch (error) {
 				notes.push(`${ref.token}: ${error instanceof Error ? error.message : String(error)}`);
 			}
@@ -157,10 +158,10 @@ export class References implements vscode.Disposable {
 		if (!ref.arg) {
 			const untracked = (await run('git', ['ls-files', '--others', '--exclude-standard'], cwd)).out.trim();
 			if (untracked) {
-				text += `${text ? '\n' : ''}# Új, még nem követett fájlok:\n${untracked.split('\n').map(f => `#   ${f}`).join('\n')}\n`;
+				text += `${text ? '\n' : ''}# ${tr('Új, még nem követett fájlok', 'New files, not tracked yet')}:\n${untracked.split('\n').map(f => `#   ${f}`).join('\n')}\n`;
 			}
 		}
-		const c = cap(text || '(nincs változás)', LIMITS.diff);
+		const c = cap(text || tr('(nincs változás)', '(no change)'), LIMITS.diff);
 		return { label: ref.token, text: c.text, language: 'diff', truncated: c.truncated };
 	}
 
@@ -176,7 +177,7 @@ export class References implements vscode.Disposable {
 		if (!list.length) {
 			throw new Error(vscode.l10n.t('no command was seen in “{0}” yet (it needs shell integration)', terminal.name));
 		}
-		const text = list.map(c => `$ ${c.line}\n${stripAnsi(c.output).trimEnd()}${c.exit !== undefined ? `\n[kilépési kód: ${c.exit}]` : '\n[még fut]'}`).join('\n\n');
+		const text = list.map(c => `$ ${c.line}\n${stripAnsi(c.output).trimEnd()}${c.exit !== undefined ? `\n[${tr('kilépési kód', 'exit code')}: ${c.exit}]` : `\n[${tr('még fut', 'still running')}]`}`).join('\n\n');
 		const c = cap(text.slice(-LIMITS.terminal * 2), LIMITS.terminal);
 		return { label: `${ref.token} (${terminal.name})`, text: c.text, language: 'console', truncated: c.truncated };
 	}
@@ -197,7 +198,7 @@ export class References implements vscode.Disposable {
 			text = text.slice(text.indexOf('\n\n') + 2);
 			truncated = true;
 		}
-		return { label: `${ref.token} („${found.title}”, ${found.messages.length} üzenet)`, text, language: 'markdown', truncated };
+		return { label: `${ref.token} (“${found.title}”, ${found.messages.length} ${tr('üzenet', 'messages')})`, text, language: 'markdown', truncated };
 	}
 
 	private async brief(ref: Reference): Promise<Attachment> {

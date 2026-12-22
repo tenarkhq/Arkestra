@@ -38,6 +38,5 @@ Open **Arkestra** in the activity bar and choose **New chat** or **Templates**.
 
 - Agents run commands and change files in your workspace. The plugin starts only in folders you trust.
 - Every agent uses its own quota; a template room uses two.
-- The room's own instructions to the agents are in Hungarian for now; write to them in any language.
 
 [Source and issues](https://github.com/tenarkhq/Arkestra) · MIT licence

@@ -3,6 +3,7 @@
  *  turn goes on when its page is closed and every page sees the same rooms (docs/engine.md).
  *--------------------------------------------------------------------------------------------*/
 
+import { roomLanguage, setRoomLanguage } from '../../extensions/arkestra-rooms/src/language';
 import { connect, createServer, type Socket } from 'node:net';
 import { mkdirSync, rmSync, chmodSync } from 'node:fs';
 import * as path from 'node:path';
@@ -557,6 +558,18 @@ const phone: Phone = new Phone({
 	runSetup: async id => await startSetup(id),
 }, () => broadcast({ event: 'sessions' }));
 
+// ---- the language the agents are briefed in: the pages' setting, kept for a start with no page open
+
+const LANGUAGE_FILE = path.join(ROOMS!, '..', 'engine-language');
+try {
+	setRoomLanguage(readFileSync(LANGUAGE_FILE, 'utf8'));
+} catch {
+	setRoomLanguage(process.env.ARKESTRA_LANG);
+}
+function keepLanguage(): void {
+	writeFileSync(LANGUAGE_FILE, roomLanguage(), { mode: 0o600 });
+}
+
 // ---- the methods a page calls
 
 type Sink = (agent: Agent, event: AgentEvent | { kind: 'start' } | { kind: 'end' }) => void;
@@ -604,6 +617,7 @@ async function handle(peer: Peer, method: string, p: any): Promise<unknown> {
 	}
 	switch (method) {
 		case 'config.set': configure(p.owner, p.agents ?? []); return true;
+		case 'config.language': setRoomLanguage(String(p.language)); keepLanguage(); return true;
 		case 'engine.version': return version;
 		// A newer plugin asks its predecessor's engine to make room; a turn that runs is never cut for it.
 		case 'engine.quit': {

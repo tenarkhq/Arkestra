@@ -11,6 +11,9 @@ import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { attemptDiff, attemptFiles, attemptPrompt, cleanupRun, collectAttempt, comparePrompt, comparisonTable, createAttempts, parseBest, planAttempts, runAttemptTests, type BestRun } from '../best';
 import { landBranch } from '../templates/gitio';
+import { setRoomLanguage } from '../language';
+
+setRoomLanguage('hu');
 
 test('tries per agent: a leading number or x3; two tries when one agent is alone', () => {
 	assert.deepEqual(parseBest('2 add validation', 3), { perAgent: 2, task: 'add validation' });

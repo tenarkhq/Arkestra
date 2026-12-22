@@ -6,6 +6,9 @@
 import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
 import { cap, completionKinds, fileTarget, htmlToText, parseReferences, stripAnsi, withAttachments, withoutAttachments } from '../references';
+import { setRoomLanguage } from '../language';
+
+setRoomLanguage('hu');
 
 test('references are found by kind; @Name mentions, e-mail addresses and bare kinds that need an argument are not', () => {
 	const refs = parseReferences('Nézd meg @file:src/app.ts#L10-40 és @diff, (@terminal:3), @thread:"Bejelentkezés hiba". @Claude, írj a@b.hu-ra; @brief:#12 @web:https://example.com/a?b=1. @file @file:src/app.ts#L10-40');

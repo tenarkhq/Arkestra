@@ -7,7 +7,10 @@ import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
 import { AgentRegistry, type TurnInput } from '../agent';
 import { Room, newRoomState } from '../room';
-import { MEMORY_HOWTO, SHARED_LIMIT, extractMemories, memoryEntry, newEntries, sharedBlock } from '../shared';
+import { memoryHowto, SHARED_LIMIT, extractMemories, memoryEntry, newEntries, sharedBlock } from '../shared';
+import { setRoomLanguage } from '../language';
+
+setRoomLanguage('hu');
 
 test('the block: rules first, memory after, empty sources left out; a change makes a new version', () => {
 	const a = sharedBlock([
@@ -15,7 +18,7 @@ test('the block: rules first, memory after, empty sources left out; a change mak
 		{ kind: 'rules', label: 'Szabályok · projekt (AGENTS.md)', text: 'Magyar commit üzenet.\n' },
 		{ kind: 'rules', label: 'Szabályok · felhasználó', text: '  ' },
 	]);
-	assert.equal(a.text, `Közös szabályok és memória (Arkestra; minden agent ugyanezt kapja):\n\n## Szabályok · projekt (AGENTS.md)\n\nMagyar commit üzenet.\n\n## Memória · projekt\n\n- 2026-11-14 · Claude: a tesztek a tests/ alatt\n\n${MEMORY_HOWTO}`);
+	assert.equal(a.text, `Közös szabályok és memória (Arkestra; minden agent ugyanezt kapja):\n\n## Szabályok · projekt (AGENTS.md)\n\nMagyar commit üzenet.\n\n## Memória · projekt\n\n- 2026-11-14 · Claude: a tesztek a tests/ alatt\n\n${memoryHowto()}`);
 	assert.equal(a.version, sharedBlock([{ kind: 'rules', label: 'Szabályok · projekt (AGENTS.md)', text: 'Magyar commit üzenet.' }, { kind: 'memory', label: 'Memória · projekt', text: '- 2026-11-14 · Claude: a tesztek a tests/ alatt' }]).version);
 	assert.notEqual(a.version, sharedBlock([{ kind: 'rules', label: 'Szabályok · projekt (AGENTS.md)', text: 'Angol commit üzenet.' }]).version);
 	const empty = sharedBlock([]);

@@ -79,7 +79,7 @@ test('composer files: clean names, a pasted picture named by the time, nothing o
 	assert.equal(fileReference('/g/room files/kep.png'), '@file:"/g/room files/kep.png"');
 	// What the composer sends is what the room reads back as a reference.
 	assert.deepEqual(parseReferences(`nézd ${fileReference('/g/room files/kep.png')}`).map(r => r.arg), ['/g/room files/kep.png']);
-	assert.equal(imageAttachment('@file:/a/kep.png', '/a/kep.png')?.label, '@file:/a/kep.png (kép)');
+	assert.equal(imageAttachment('@file:/a/kep.png', '/a/kep.png')?.label, '@file:/a/kep.png (picture)');
 	assert.ok(imageAttachment('@file:/a/kep.png', '/a/kep.png')?.text.includes('/a/kep.png'));
 	assert.equal(imageAttachment('@file:/a/app.ts', '/a/app.ts'), undefined);
 });

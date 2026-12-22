@@ -6,6 +6,7 @@
  *  the answer, not artifacts. The same title later is the next version. No VS Code here.
  *--------------------------------------------------------------------------------------------*/
 
+import { tr } from './language';
 import type { Message, RoomState } from './room';
 import { ARTIFACT_URL } from './produced';
 
@@ -143,9 +144,9 @@ function defaultTitle(kind: ArtifactKind, body: string, language: string): strin
 		return clean(/<title>([^<]+)<\/title>/i.exec(body)?.[1] ?? /<h1[^>]*>([^<]+)</i.exec(body)?.[1] ?? '') || 'Oldal';
 	}
 	if (kind === 'diagram') {
-		return `${first.split(/\s+/)[0] || 'mermaid'} ábra`;
+		return `${first.split(/\s+/)[0] || 'mermaid'} ${tr('ábra', 'diagram')}`;
 	}
-	return `${language || 'kód'} · ${clean(first).slice(0, 40)}`;
+	return `${language || tr('kód', 'code')} · ${clean(first).slice(0, 40)}`;
 }
 
 /** A file's text after an agent's edits; an edit whose text is not there is left out. */

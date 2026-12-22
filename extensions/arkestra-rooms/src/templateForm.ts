@@ -58,7 +58,7 @@ function strings(): TemplateFormStrings {
 		briefHint: vscode.l10n.t('Text, or an issue or PR link, #123 or a task number on the first line (the agents read it themselves).'),
 		coordinator: vscode.l10n.t('Who coordinates?'), firstCoordinates: vscode.l10n.t('The first agent coordinates'), secondCoordinates: vscode.l10n.t('The second agent coordinates'),
 		plan: vscode.l10n.t('Slice plan'), planNone: vscode.l10n.t('Start at once'), planApprove: vscode.l10n.t('The slice plan waits for my approval'),
-		codeTest: vscode.l10n.t('Test command run after [KÉSZ]'), testHint: vscode.l10n.t('Empty: none.'),
+		codeTest: vscode.l10n.t('Test command run at the end'), testHint: vscode.l10n.t('Empty: none.'),
 		verify: vscode.l10n.t('At the end'), verifyYes: vscode.l10n.t('The other agent verifies the whole change'), verifyNo: vscode.l10n.t('No verification'),
 		auditors: vscode.l10n.t('Who audits?'), auditorsBoth: vscode.l10n.t('Both ({@first} and {@second}), independently, then merged'), auditorsFirst: vscode.l10n.t('Only {@first}'), auditorsSecond: vscode.l10n.t('Only {@second}'),
 		lead: vscode.l10n.t('Who leads (merges, then fixes)?'), leadFirst: vscode.l10n.t('The first agent'), leadSecond: vscode.l10n.t('The second agent'),
