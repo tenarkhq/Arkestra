@@ -75,9 +75,19 @@ function followEngine(socketPath) {
   if (!socketPath) return;
   const rooms = new Map();
   const title = (id) => rooms.get(id)?.title || "Arkestra";
-  const tell = (kind, roomId, body) => push.notify({ kind, room: roomId, title: title(roomId), body }).catch(() => {});
+  // One notice per room and kind until the user writes in that room again (as 2ARK did).
+  const told = new Set();
+  const tell = (kind, roomId, body) => {
+    if (told.has(`${roomId}\n${kind}`)) return;
+    told.add(`${roomId}\n${kind}`);
+    push.notify({ kind, room: roomId, title: title(roomId), body }).catch(() => {});
+  };
+  const wrote = (state) => state.messages?.at(-1)?.author?.kind === "user";
   const onNotice = (n) => {
-    if (n.event === "room" && n.state?.id) rooms.set(n.state.id, n.state);
+    if (n.event === "room" && n.state?.id) {
+      rooms.set(n.state.id, n.state);
+      if (wrote(n.state)) for (const kind of PUSH_KINDS) told.delete(`${n.state.id}\n${kind}`);
+    }
     else if (n.event === "removed") rooms.delete(n.roomId);
     else if (n.event === "attention") tell(n.kind, n.roomId, n.text);
     else if (n.event === "running" && n.running === false && !rooms.get(n.roomId)?.template) tell("done", n.roomId, TEXT.turnDone);
@@ -94,7 +104,11 @@ function followEngine(socketPath) {
     const socket = connect(socketPath);
     let buffer = "";
     socket.setEncoding("utf8");
-    socket.on("connect", () => socket.write(`${JSON.stringify({ id: 1, method: "rooms.list" })}\n`));
+    socket.on("connect", () => {
+      // Only a follower: the engine asks the open pages, never the gate, what a turn needs.
+      socket.write(`${JSON.stringify({ id: 2, method: "peer.observe" })}\n`);
+      socket.write(`${JSON.stringify({ id: 1, method: "rooms.list" })}\n`);
+    });
     socket.on("data", (chunk) => {
       buffer += chunk;
       let at;

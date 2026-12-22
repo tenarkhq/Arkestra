@@ -38,6 +38,8 @@ const registry = new AgentRegistry();
 const rooms = new Map<string, Room>();
 const running = new Map<string, AbortController>();
 const pages = new Set<Peer>();
+/** Connections that only follow the news (the login gate's push): never asked a page's hooks. */
+const observers = new WeakSet<Peer>();
 /** The page that started each room's running turn: its hooks (checkpoints, memory, attachments) are asked there. */
 const owner = new Map<string, Peer>();
 
@@ -45,7 +47,7 @@ const broadcast = (notice: { event: string; [key: string]: unknown }) => pages.f
 
 /** One page's answer, or undefined when no page is there to answer (the page was closed mid-turn). */
 async function ask<T>(roomId: string, method: string, params: unknown): Promise<T | undefined> {
-	const peer = [owner.get(roomId), ...pages].find(p => p && !p.closed);
+	const peer = [owner.get(roomId), ...pages].find(p => p && !p.closed && !observers.has(p));
 	if (!peer) {
 		return undefined;
 	}
@@ -402,6 +404,7 @@ function update(room: Room, from: RoomState): void {
 async function handle(peer: Peer, method: string, p: any): Promise<unknown> {
 	switch (method) {
 		case 'config.set': configure(p.owner, p.agents ?? []); return true;
+		case 'peer.observe': observers.add(peer); return true;
 		case 'rooms.list': {
 			const saved = await store.list();
 			return saved.map(s => rooms.get(s.id)?.state ?? s);
