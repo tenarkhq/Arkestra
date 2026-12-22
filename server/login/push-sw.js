@@ -1,0 +1,45 @@
+// Arkestra's push service worker (scope /_arkestra/login/). A push carries nothing: on each one this asks the
+// gate, with the login cookie, for the newest notices and shows those this device has not shown yet.
+const SEEN = "arkestra-push-seen";
+const ICON = "/_arkestra/login/apple-touch-icon.png";
+
+async function lastSeen() {
+  try {
+    const res = await (await caches.open(SEEN)).match("/seen");
+    return res ? Number(await res.text()) || 0 : 0;
+  } catch {
+    return 0;
+  }
+}
+
+async function remember(at) {
+  try { await (await caches.open(SEEN)).put("/seen", new Response(String(at))); } catch {}
+}
+
+async function show() {
+  let notices = [];
+  try {
+    const res = await fetch(`/_arkestra/push/latest?since=${await lastSeen()}`, { credentials: "same-origin", cache: "no-store" });
+    if (res.ok) notices = (await res.json()).notices ?? [];
+  } catch {}
+  // Every push must show something (browsers drop a site that stays silent); without a login there is no detail.
+  if (!notices.length) {
+    return self.registration.showNotification("Arkestra", { body: "Something changed in a room.", tag: "arkestra", icon: ICON });
+  }
+  for (const n of notices) {
+    await self.registration.showNotification(n.title, { body: n.body, tag: n.room ?? n.id, data: { room: n.room }, icon: ICON, renotify: true });
+  }
+  await remember(Math.max(...notices.map((n) => n.at)));
+}
+
+self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
+self.addEventListener("push", (event) => event.waitUntil(show()));
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  event.waitUntil((async () => {
+    const open = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    const page = open.find((c) => new URL(c.url).origin === self.location.origin);
+    return page ? page.focus() : self.clients.openWindow("/");
+  })());
+});

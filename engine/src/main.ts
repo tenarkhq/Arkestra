@@ -105,8 +105,12 @@ const owners = new Map<string, Map<string, { json: string; registration: { dispo
 
 const roomOfSignal = (signal: AbortSignal) => [...running.entries()].find(([, a]) => a.signal === signal)?.[0]
 	?? [...runs.entries()].find(([, r]) => r.signal === signal)?.[0] ?? '';
-const askPage = async (signal: AbortSignal, agent: string, machine: string, request: PermissionRequest) =>
-	await ask<'allow' | 'deny'>(roomOfSignal(signal), 'hook.permission', { agent, machine, request }) ?? undefined;
+const askPage = async (signal: AbortSignal, agent: string, machine: string, request: PermissionRequest) => {
+	const roomId = roomOfSignal(signal);
+	// A question that waits for the user: the gate turns it into a push for the devices that want one.
+	broadcast({ event: 'attention', roomId, kind: 'wait', text: `${agent}: ${request.title}` });
+	return await ask<'allow' | 'deny'>(roomId, 'hook.permission', { agent, machine, request }) ?? undefined;
+};
 
 function build(s: AgentSpec): Agent {
 	const machineId = s.machine?.id ?? 'local';

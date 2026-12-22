@@ -2,7 +2,7 @@
 # Installs or updates the Arkestra server (the browser edition) on one Linux x64 machine with systemd.
 # Run as root from a checkout of this repo:
 #
-#   sudo scripts/install-server.sh --domain arkestra.example.com [--caddy] [--with-clis]
+#   sudo scripts/install-server.sh --domain arkestra.example.com [--caddy] [--with-clis] [--lang hu]
 #   sudo scripts/install-server.sh --update            # later: new build, same settings
 #
 # What it does:
@@ -19,12 +19,13 @@
 set -euo pipefail
 
 ROOT="$( cd "$( dirname "${BASH_SOURCE[0]}" )/.." && pwd )"
-DOMAIN="" SOURCE="" PORT="7850" CADDY=0 CLIS=0 UPDATE=0 LOGIN_USER=""
+DOMAIN="" SOURCE="" PORT="7850" LANG_CODE="en" CADDY=0 CLIS=0 UPDATE=0 LOGIN_USER=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --domain) DOMAIN="$2"; shift 2 ;;
     --source) SOURCE="$2"; shift 2 ;;
     --port) PORT="$2"; shift 2 ;;
+    --lang) LANG_CODE="$2"; shift 2 ;;
     --user) LOGIN_USER="$2"; shift 2 ;;
     --caddy) CADDY=1; shift ;;
     --with-clis) CLIS=1; shift ;;
@@ -91,13 +92,13 @@ cp -a "${SOURCE}" ${OPT}/editor.new
 chown -R root:root ${OPT}/editor.new
 install -d -m 755 ${OPT}/gate.new
 cp -a "${ROOT}/server/gate.mjs" "${ROOT}/server/auth.mjs" "${ROOT}/server/auth-store.mjs" \
-  "${ROOT}/server/auth-setup.mjs" "${ROOT}/server/login" ${OPT}/gate.new/
+  "${ROOT}/server/auth-setup.mjs" "${ROOT}/server/push.mjs" "${ROOT}/server/login" ${OPT}/gate.new/
 chown -R root:root ${OPT}/gate.new
 
 # 5. Settings (kept on update).
 install -d -m 755 /etc/arkestra
 if [[ ! -f ${ENV_FILE} ]]; then
-  printf 'ARKESTRA_ORIGIN=https://%s\nARKESTRA_PORT=%s\n' "${DOMAIN}" "${PORT}" > ${ENV_FILE}
+  printf 'ARKESTRA_ORIGIN=https://%s\nARKESTRA_PORT=%s\nARKESTRA_LANG=%s\n' "${DOMAIN}" "${PORT}" "${LANG_CODE}" > ${ENV_FILE}
   chmod 644 ${ENV_FILE}
 fi
 
