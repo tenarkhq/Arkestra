@@ -7,6 +7,8 @@ import type { BestRun } from './best';
 import type { Agent, AgentEvent, AgentRegistry, ExistingSession, Readiness, SessionEntry, SessionHistory, SessionMeta } from './agent';
 import { readableAgentError } from './agentErrors';
 import { artifactsFromSessionLines, mergeProduced, type ProducedArtifact } from './produced';
+import { handedTo, handoverRule } from './handover';
+import { tr } from './language';
 import { withoutSteps } from './steps';
 
 export type AuthorKind = 'user' | 'agent' | 'system';
@@ -60,6 +62,8 @@ export interface RoomState {
 	produced?: ProducedArtifact[];
 	/** The user named the thread here: the name of the session it continues no longer replaces it. */
 	renamed?: boolean;
+	/** The most rounds the agents may go on among themselves after one message, set by the user; absent: no limit. */
+	maxRounds?: number;
 }
 
 /**
@@ -175,27 +179,40 @@ export class Room {
 	}
 
 	/**
-	 * Adds the user's message and runs one round: every agent in the roster (or
-	 * only those in `to`) takes a turn in order with the full transcript. The
-	 * roster is read live, so an agent invited during the round still answers.
+	 * Adds the user's message; every agent in the roster (or only those in `to`) answers it in
+	 * order with the full transcript. After that the agents go on among themselves for as long as
+	 * one hands over to another (handover.ts), up to the rounds the user allows. The roster is
+	 * read live, so an agent invited meanwhile still answers.
 	 */
 	async say(text: string, sink: TurnSink, signal: AbortSignal, to?: readonly string[]): Promise<void> {
 		this.append({ kind: 'user', id: 'user', name: 'You' }, text);
-		const done = new Set<string>();
-		for (let i = 0; i < this.state.roster.length; i++) {
-			if (signal.aborted) {
+		const members = () => this.state.roster.filter(id => (!to?.length || to.includes(id)) && this.registry.get(id));
+		const answered = new Set<string>();
+		let handed: string[] = [];
+		let turns = 0;
+		while (!signal.aborted) {
+			const all = members();
+			handed = handed.filter(id => all.includes(id));
+			const next = handed.shift() ?? all.find(id => !answered.has(id));
+			if (!next) {
 				return;
 			}
-			const agentId = this.state.roster[i];
-			if (done.has(agentId) || (to && to.length && !to.includes(agentId))) {
+			// A round is one turn of every agent; the first answers to the user always go through.
+			const max = this.state.maxRounds;
+			if (max && turns >= max * all.length && answered.has(next)) {
+				if (all.every(id => answered.has(id))) {
+					this.post(tr(`A szál elérte a beállított ${max} kört. Írj, ha folytassák.`, `The thread reached the ${max} ${max === 1 ? 'round' : 'rounds'} you set. Write to let them go on.`));
+					return;
+				}
 				continue;
 			}
-			done.add(agentId);
-			const agent = this.registry.get(agentId);
-			if (!agent) {
-				continue;
-			}
-			await this.runTurn(agent, sink, signal);
+			answered.add(next);
+			turns++;
+			const agent = this.registry.get(next)!;
+			const reply = await this.runTurn(agent, sink, signal, all.length > 1);
+			const others = members().filter(id => id !== next).map(id => ({ id, name: this.registry.get(id)!.name }));
+			const wanted = handedTo(reply, others);
+			handed = [...wanted, ...handed.filter(id => !wanted.includes(id))];
 		}
 	}
 
@@ -288,10 +305,23 @@ export class Room {
 	/** Where a local agent's turn works (the room engine: the thread's own project) and the room's own folder; none: the agent's own setting. */
 	where?: () => { readonly cwd?: string; readonly folder?: string };
 
-	private async runTurn(agent: Agent, sink: TurnSink, signal: AbortSignal): Promise<string> {
+	/** The last shared block: with no page open nobody can read the rules, and the agents keep the ones they have. */
+	private lastShared?: { text: string; version: string };
+
+	/** What goes with the turn beside the thread: the shared rules, and how to hand over when several agents talk freely. */
+	private async sharedFor(agent: Agent, free: boolean): Promise<{ text: string; version: string } | undefined> {
+		this.lastShared = await this.shared?.().catch(() => undefined) ?? this.lastShared;
+		if (!free) {
+			return this.lastShared;
+		}
+		const rule = handoverRule(this.state.roster.map(id => this.registry.get(id)?.name ?? id), agent.name);
+		return { text: this.lastShared ? `${this.lastShared.text}\n\n${rule}` : rule, version: `${this.lastShared?.version ?? ''}|${rule}` };
+	}
+
+	private async runTurn(agent: Agent, sink: TurnSink, signal: AbortSignal, free = false): Promise<string> {
 		let reply = '';
 		const lines: string[] = [];
-		const shared = await this.shared?.().catch(() => undefined);
+		const shared = await this.sharedFor(agent, free);
 		sink(agent, { kind: 'start' });
 		try {
 			const adopted = this.state.adopted?.[agent.id];

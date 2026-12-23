@@ -224,10 +224,10 @@ function threadView(id) {
   view = me; load();
 }
 
-// ---- a new thread, with one agent or as a template room
+// ---- a new thread, with any number of agents or as a template room
 function newView() {
   const pad = h("div", { class: "pad" });
-  let options = null, picked = null, type = null, setup = null;
+  let options = null, picked = [], type = null, setup = null;
   const sel = { first: null, second: null, repo: null };
   const ready = () => options.agents.filter((a) => a.ready);
   const box = composer({ key: "new", placeholder: t("task"), rows: 2, submit: async (text, files) => {
@@ -242,8 +242,8 @@ function newView() {
       const id = await call("phone.template", { type, label: t(type), first: sel.first, second: sel.second, repo: sel.repo, text });
       setTimeout(() => go(`#t=${encodeURIComponent(id)}`)); return true;
     }
-    if (!picked || (!text.trim() && !files.length)) return false;
-    const id = await call("phone.new", { agentId: picked, text, files });
+    if (!picked.length || (!text.trim() && !files.length)) return false;
+    const id = await call("phone.new", { agentIds: picked, text, files });
     setTimeout(() => go(`#t=${encodeURIComponent(id)}`)); return true;
   } });
   app.replaceChildren(h("header", {}, ib("x", t("close"), () => go("#")), h("h1", {}, t("newThread"))), h("main", {}, pad), box.el);
@@ -252,8 +252,14 @@ function newView() {
     box.area.placeholder = setup ? t("goSetup", options.setups.find((s) => s.id === setup)?.name) : t(type === "audit" ? "focus" : "task");
     box.area.disabled = Boolean(setup);
     const agents = options.agents.map((a) => {
-      const kind = a.id.split("@")[0];
-      return h("button", { class: "agent" + (picked === a.id && !type && !setup ? " on" : ""), type: "button", disabled: !a.ready, "aria-pressed": picked === a.id && !type && !setup, onclick: () => { picked = a.id; type = setup = null; draw(); } },
+      const kind = a.id.split("@")[0], on = picked.includes(a.id) && !type && !setup;
+      // A tap adds or takes away an agent; one always stays. They answer in the order they were chosen.
+      const tap = () => {
+        if (!on) picked = [...picked.filter((id) => id !== a.id), a.id];
+        else if (picked.length > 1) picked = picked.filter((id) => id !== a.id);
+        type = setup = null; draw();
+      };
+      return h("button", { class: "agent" + (on ? " on" : ""), type: "button", disabled: !a.ready, "aria-pressed": on, onclick: tap },
         h("i", { class: kind }, kind === "codex" ? "X" : a.name.slice(0, 1).toUpperCase()), h("span", {}, h("b", {}, a.name), h("small", {}, a.ready ? t(a.remote ? "ssh" : "here") : a.reason ?? "")));
     });
     const chip = (id) => h("button", { class: "chip" + (type === id ? " on" : ""), type: "button", "aria-pressed": type === id, onclick: () => { type = type === id ? null : id; setup = null; draw(); pad.lastElementChild.scrollIntoView({ block: "end" }); } }, t(id));
@@ -268,7 +274,7 @@ function newView() {
   view = { room: null, refresh() { } };
   act("phone.options", {}).then((o) => {
     if (!o) return;
-    options = o; picked = ready()[0]?.id ?? null; sel.first = ready()[0]?.id ?? null; sel.second = ready()[1]?.id ?? null; sel.repo = o.repos[0] ?? null;
+    options = o; picked = ready().slice(0, 1).map((a) => a.id); sel.first = ready()[0]?.id ?? null; sel.second = ready()[1]?.id ?? null; sel.repo = o.repos[0] ?? null;
     draw();
   });
 }

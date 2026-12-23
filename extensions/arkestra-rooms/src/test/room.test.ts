@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { AgentRegistry, type Agent, type Readiness, type TurnInput } from '../agent';
 import { AgentNotReadyError, Room, RoomOpener, followSessionName, newRoomState, sentHere, type Message, type RoomState } from '../room';
+import { handedTo } from '../handover';
 import { RoomStore } from '../store';
 
 function fakeAgent(id: string, opts: { readiness?: Readiness; gate?: Promise<void>; seen?: Message[][] } = {}): Agent & { aborted: boolean } {
@@ -75,6 +76,89 @@ test('a message to named agents runs only their turns', async () => {
 	await room.invite('codex');
 	await room.say('only codex', () => { }, new AbortController().signal, ['codex']);
 	assert.deepEqual(room.messages.filter(m => m.author.kind === 'agent').map(m => m.author.id), ['codex']);
+});
+
+/** Agents that count on from the last number in the thread and hand over until `to`. */
+function counter(id: string, next: string, to: number): Agent {
+	return {
+		id, name: id.toUpperCase(), detail: 'test', readiness: async () => ({ ready: true }),
+		turn: async (input: TurnInput, onEvent) => {
+			const n = Number(/^\d+/.exec(input.transcript.filter(m => m.author.kind === 'agent').at(-1)?.text ?? '')?.[0] ?? 0) + 1;
+			onEvent({ kind: 'text', text: n < to ? `${n}\n\n@${next.toUpperCase()}` : `${n}` });
+		},
+	};
+}
+async function counting(to: number, ids: readonly string[] = ['claude', 'codex']): Promise<Room> {
+	const registry = new AgentRegistry();
+	const room = new Room(newRoomState('t'), registry);
+	for (const [i, id] of ids.entries()) {
+		registry.register(counter(id, ids[(i + 1) % ids.length], to));
+		await room.invite(id);
+	}
+	return room;
+}
+const said = (room: Room) => room.messages.filter(m => m.author.kind === 'agent').map(m => `${m.author.id} ${m.text.split('\n')[0]}`);
+
+test('agents go on among themselves while one hands over, with no limit of the room\'s own', async () => {
+	const two = await counting(5);
+	await two.say('count to 5', () => { }, new AbortController().signal);
+	assert.deepEqual(said(two), ['claude 1', 'codex 2', 'claude 3', 'codex 4', 'claude 5']);
+	const three = await counting(200, ['a', 'b', 'c']);
+	await three.say('count', () => { }, new AbortController().signal);
+	assert.equal(said(three).length, 200);
+	assert.equal(said(three).at(-1), 'b 200');
+});
+
+test('the rounds the user sets stop them, with a line that says so; a message goes on', async () => {
+	const room = await counting(9);
+	room.state.maxRounds = 2;
+	await room.say('count', () => { }, new AbortController().signal);
+	assert.deepEqual(said(room), ['claude 1', 'codex 2', 'claude 3', 'codex 4']);
+	assert.match(room.messages.at(-1)!.text, /reached the 2 rounds you set/);
+	await room.say('go on', () => { }, new AbortController().signal);
+	assert.equal(said(room).at(-1), 'codex 8');
+});
+
+test('stop ends the exchange, and a message to one agent stays with that one', async () => {
+	const room = await counting(1000);
+	const abort = new AbortController();
+	let turns = 0;
+	await room.say('count', (_a, e) => { if (e.kind === 'end' && ++turns === 6) { abort.abort(); } }, abort.signal);
+	assert.equal(said(room).length, 6);
+	await room.say('only you', () => { }, new AbortController().signal, ['codex']);
+	assert.equal(said(room).length, 7);
+});
+
+test('hand-over: only a last line that is nothing but names', () => {
+	const agents = [{ id: 'codex', name: 'Codex' }, { id: 'claude@prd', name: 'Claude · prd' }];
+	assert.deepEqual(handedTo('2\n\n@Codex', agents), ['codex']);
+	assert.deepEqual(handedTo('2\n**@codex.**\n', agents), ['codex']);
+	assert.deepEqual(handedTo('x\n@Claude · prd', agents), ['claude@prd']);
+	assert.deepEqual(handedTo('x\n@Codex, @Claude · prd', agents), ['codex', 'claude@prd']);
+	for (const text of ['', '@Codex did it well.', 'ask @Codex', '@Codex\nDone.', '@GPT']) {
+		assert.deepEqual(handedTo(text, agents), [], text);
+	}
+});
+
+test('the hand-over rule goes to threads of several agents only, and stays the same with no page open', async () => {
+	const registry = new AgentRegistry();
+	const got: (string | undefined)[] = [];
+	const agent = (id: string): Agent => ({ id, name: id, detail: 't', readiness: async () => ({ ready: true }), turn: async (input: TurnInput) => { got.push(input.shared?.text); } });
+	registry.register(agent('a'));
+	registry.register(agent('b'));
+	const room = new Room(newRoomState('t'), registry);
+	let page: { text: string; version: string } | undefined = { text: 'RULES', version: 'v' };
+	room.shared = async () => page;
+	await room.invite('a');
+	await room.say('x', () => { }, new AbortController().signal);
+	assert.deepEqual(got.splice(0), ['RULES']);
+	await room.invite('b');
+	await room.say('x', () => { }, new AbortController().signal);
+	page = undefined;
+	await room.say('x', () => { }, new AbortController().signal);
+	assert.deepEqual(got.slice(0, 2), got.slice(2));
+	assert.ok(got[0]!.includes('like this: @b.') && got[1]!.includes('like this: @a.'));
+	assert.match(got[0]!, /^RULES\n\n\[room\] Several agents work in this thread: a, b\./);
 });
 
 test('a room survives a save and load', async () => {

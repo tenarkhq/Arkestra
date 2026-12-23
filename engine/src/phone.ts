@@ -106,7 +106,7 @@ export class Phone {
 			case 'phone.open': return await this.adopt(String(p.agentId), String(p.session));
 			case 'phone.say': return await this.say(String(p.id), String(p.text ?? ''), p.command === 'approve' || p.command === 'continue' ? p.command : undefined, p.files);
 			case 'phone.stop': this.host.stop(String(p.id)); return true;
-			case 'phone.new': return await this.start(String(p.agentId), String(p.text ?? ''), p.files);
+			case 'phone.new': return await this.start((Array.isArray(p.agentIds) ? p.agentIds : [p.agentId]).slice(0, 20).map(String), String(p.text ?? ''), p.files);
 			case 'phone.template': return await this.template(p);
 			case 'phone.options': return await this.options();
 			case 'phone.delete': await this.host.remove(String(p.id)); return true;
@@ -268,14 +268,17 @@ export class Phone {
 		return agent;
 	}
 
-	private async start(agentId: string, text: string, files: unknown): Promise<string> {
-		const agent = this.agent(agentId);
-		if (!text.trim() && !(Array.isArray(files) && files.length)) {
+	/** A new thread with these agents, in the order they answer. */
+	private async start(agentIds: readonly string[], text: string, files: unknown): Promise<string> {
+		const agents = [...new Set(agentIds)].map(id => this.agent(id));
+		if (!agents.length || (!text.trim() && !(Array.isArray(files) && files.length))) {
 			throw new Error('empty message');
 		}
-		const cwd = this.host.cwd(agentId);
-		const room = await this.host.add(newRoomState(titleFrom(text, agent.name), cwd ? pathToFileURL(cwd).toString() : undefined));
-		await room.invite(agentId);
+		const cwd = agents.map(a => this.host.cwd(a.id)).find(Boolean);
+		const room = await this.host.add(newRoomState(titleFrom(text, agents[0].name), cwd ? pathToFileURL(cwd).toString() : undefined));
+		for (const agent of agents) {
+			await room.invite(agent.id);
+		}
 		await this.say(room.id, text, undefined, files);
 		return room.id;
 	}
