@@ -693,6 +693,7 @@ async function handle(peer: Peer, method: string, p: any): Promise<unknown> {
 		case 'room.addUser': (await roomOf(p.id)).addUser(p.text); return true;
 		case 'room.followed': (await roomOf(p.id)).followed(p.agentId, p.entries, p.cursor, p.meta, p.lines); return true;
 		case 'room.produce': return (await roomOf(p.id)).produce(p.agentId, p.lines);
+		case 'room.rounds': (await roomOf(p.id)).stepRounds(p.up === true); return true;
 		case 'room.touch': (await roomOf(p.id)).touch(); return true;
 	}
 	throw new Error(`unknown method: ${method}`);

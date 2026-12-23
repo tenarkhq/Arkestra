@@ -79,9 +79,10 @@ export class TemplateEngine {
 	/** A relay to the other agent, unless the room reached its limit (then Continue sends it). */
 	private relay(to: Role, text: string): void {
 		const s = this.state;
-		if (s.rounds >= s.max) {
+		if (s.max && s.rounds >= s.max) {
+			const rounds = Math.ceil(s.max / 2);
 			s.pending = { to, text };
-			this.end(tr(`elérte a ${s.max} átadást, folytatható`, `reached ${s.max} hand-overs, can be continued`));
+			this.end(tr(`elérte a beállított ${rounds} kört, folytatható`, `reached the ${rounds} ${rounds === 1 ? 'round' : 'rounds'} you set, can be continued`));
 			return;
 		}
 		s.rounds += 1;

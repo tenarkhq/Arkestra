@@ -977,6 +977,12 @@ button.rr:hover { background: var(--hover); }
 .rr .sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--vscode-editor-background, #fff); box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: transform .15s; }
 .rr[aria-checked="true"] .sw { background: var(--vscode-button-background, #2f6fdf); }
 .rr[aria-checked="true"] .sw::after { transform: translateX(12px); }
+.rr .step { display: flex; align-items: center; border: 1px solid var(--line2); border-radius: 8px; background: var(--vscode-input-background, transparent); flex: none; }
+.rr .step button { width: 28px; height: 28px; font-size: 16px; line-height: 1; border-radius: 7px; text-align: center; }
+.rr .step button:hover:not(:disabled) { background: var(--hover); }
+.rr .step button:disabled { opacity: .4; cursor: default; }
+.rr .step output { min-width: 64px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
+.rr .step output.no { font-weight: 400; font-size: 12px; color: var(--mute); }
 .rr .del { color: var(--vscode-gitDecoration-deletedResourceForeground, #d64545); }
 /* The agents' dots, the same as the left bar's: runs (pulses), waits for you, stuck; idle and done are quiet. */
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); flex: none; position: relative; opacity: .55; }
@@ -1036,6 +1042,7 @@ window.addEventListener('message', e => {
 });
 document.addEventListener('click', e => {
 	const b = e.target.closest('[data-change]'); if (b) { vscode.postMessage({ type: 'change', index: Number(b.dataset.change) }); return; }
+	const rs = e.target.closest('[data-rounds]'); if (rs) { vscode.postMessage({ type: 'rounds', up: rs.dataset.rounds === 'up' }); return; }
 	const rc = e.target.closest('[data-remote]'); if (rc) { const on = rc.getAttribute('aria-checked') !== 'true'; rc.setAttribute('aria-checked', String(on)); vscode.postMessage({ type: 'remote', on }); return; }
 	const s = e.target.closest('[data-shared]'); if (s) { vscode.postMessage({ type: 'shared', file: s.dataset.shared }); return; }
 	if (e.target.closest('[data-remember]')) { if (box.hidden) { openRemember(); } else { box.hidden = true; } }

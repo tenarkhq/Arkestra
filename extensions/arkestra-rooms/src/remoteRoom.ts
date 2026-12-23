@@ -156,6 +156,10 @@ export class RemoteRoom extends Room {
 		this.fire('room.followed', { agentId, entries, cursor, meta, lines });
 	}
 
+	override stepRounds(up: boolean): void {
+		this.fire('room.rounds', { up });
+	}
+
 	override produce(agentId: string, lines: readonly string[]): boolean {
 		this.fire('room.produce', { agentId, lines });
 		return false;

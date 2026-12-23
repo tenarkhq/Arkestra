@@ -10,6 +10,7 @@ import * as path from 'node:path';
 import { AgentRegistry, type Agent, type Readiness, type TurnInput } from '../agent';
 import { AgentNotReadyError, Room, RoomOpener, followSessionName, newRoomState, sentHere, type Message, type RoomState } from '../room';
 import { handedTo } from '../handover';
+import { roundsOf } from '../rounds';
 import { RoomStore } from '../store';
 
 function fakeAgent(id: string, opts: { readiness?: Readiness; gate?: Promise<void>; seen?: Message[][] } = {}): Agent & { aborted: boolean } {
@@ -117,6 +118,20 @@ test('the rounds the user sets stop them, with a line that says so; a message go
 	assert.match(room.messages.at(-1)!.text, /reached the 2 rounds you set/);
 	await room.say('go on', () => { }, new AbortController().signal);
 	assert.equal(said(room).at(-1), 'codex 8');
+});
+
+test('the most rounds step up and down, from no limit to the last step; a template room counts them as hand-overs', () => {
+	const room = new Room({ ...newRoomState('t'), roster: ['a', 'b'] }, new AgentRegistry());
+	const walk = (up: boolean, n: number) => Array.from({ length: n }, () => { room.stepRounds(up); return roundsOf(room.state); });
+	assert.equal(roundsOf(room.state), 0);
+	assert.deepEqual(walk(true, 11), [1, 2, 3, 5, 10, 15, 20, 30, 50, 100, 100]);
+	assert.deepEqual(walk(false, 11), [50, 30, 20, 15, 10, 5, 3, 2, 1, 0, 0]);
+	assert.ok(!('maxRounds' in room.state));
+	room.state.template = { max: 25 } as RoomState['template'];
+	assert.equal(roundsOf(room.state), 13);
+	room.stepRounds(false);
+	assert.equal(room.state.template!.max, 20);
+	assert.equal(roundsOf({ ...newRoomState('t'), roster: ['a'] }), undefined);
 });
 
 test('stop ends the exchange, and a message to one agent stays with that one', async () => {

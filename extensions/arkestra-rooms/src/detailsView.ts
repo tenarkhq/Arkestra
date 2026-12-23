@@ -17,6 +17,7 @@ import { ICONS, detailsPage, escapeHtml, type SharedStrings } from './threadHtml
 import { readForm } from './pageForm';
 import { detailsModel, elapsed, folderLabel, machineOf, type DetailsTask } from './threadModel';
 import { DetailsFollow, SETTLE_MS, type BarAction, type Surface } from './surface';
+import { lastStep, roundsOf } from './rounds';
 import { agentMeter, formatTokens, quotaTone, tone } from './usage';
 import { FONT_ROOT, pageFonts } from './webviewFonts';
 import { TURN_TEXT } from './work';
@@ -107,7 +108,7 @@ export class DetailsView implements vscode.WebviewViewProvider, vscode.Disposabl
 		view.webview.options = { enableScripts: true, localResourceRoots: [FONT_ROOT] };
 		const shared = sharedStrings();
 		view.webview.html = detailsPage(randomBytes(16).toString('base64'), pageFonts(view.webview), shared);
-		view.webview.onDidReceiveMessage(async (message: { type?: string; index?: unknown; file?: unknown; form?: unknown; values?: unknown; on?: unknown }) => {
+		view.webview.onDidReceiveMessage(async (message: { type?: string; index?: unknown; file?: unknown; form?: unknown; values?: unknown; on?: unknown; up?: unknown }) => {
 			if (message.type === 'ready') {
 				this.schedule(0);
 				if (this.rememberAsked) {
@@ -131,6 +132,10 @@ export class DetailsView implements vscode.WebviewViewProvider, vscode.Disposabl
 					await Promise.resolve(vscode.commands.executeCommand('arkestra.remote.setThread', roomId, message.on)).catch(() => undefined);
 				}
 				this.schedule(0);
+			} else if (message.type === 'rounds' && typeof message.up === 'boolean') {
+				const roomId = this.host.threads.activeRoomId();
+				(roomId ? await this.host.open(roomId) : undefined)?.stepRounds(message.up);
+				this.schedule();
 			} else if (message.type === 'change' && typeof message.index === 'number') {
 				const change = this.shownChanges[message.index];
 				if (change) {
@@ -205,6 +210,15 @@ export class DetailsView implements vscode.WebviewViewProvider, vscode.Disposabl
 		parts.push(agents.length
 			? agents.map(a => `<div class="rr"><span class="dot ${a.turn}"></span><span class="n">${escapeHtml(a.name)}</span><span class="k">${escapeHtml(vscode.l10n.t(TURN_TEXT[a.turn]))}</span></div>`).join('')
 			: empty(vscode.l10n.t('Nobody in this thread yet.')));
+
+		const rounds = roundsOf(room.state);
+		if (rounds !== undefined) {
+			const value = rounds ? vscode.l10n.t(rounds === 1 ? '{0} round' : '{0} rounds', rounds) : vscode.l10n.t('no limit');
+			parts.push('<div class="hr"></div>', head(vscode.l10n.t('Conversation')),
+				`<div class="rr" title="${escapeHtml(vscode.l10n.t('How many rounds the agents may go on among themselves after your message. One round: each speaks once.'))}"><span class="n">${escapeHtml(vscode.l10n.t('Max. rounds'))}</span><span class="step">`
+				+ `<button type="button" data-rounds="down" aria-label="${escapeHtml(vscode.l10n.t('Fewer rounds'))}"${rounds ? '' : ' disabled'}>−</button><output${rounds ? '' : ' class="no"'}>${escapeHtml(value)}</output>`
+				+ `<button type="button" data-rounds="up" aria-label="${escapeHtml(vscode.l10n.t('More rounds'))}"${rounds >= lastStep ? ' disabled' : ''}>+</button></span></div>`);
+		}
 
 		parts.push('<div class="hr"></div>', head(vscode.l10n.t('Background tasks')));
 		// The adopted sessions' own background tasks (a command its app started) beside this room's.

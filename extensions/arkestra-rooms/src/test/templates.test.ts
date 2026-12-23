@@ -172,7 +172,7 @@ test('coding: the slice plan waits for the user, the limit holds the relay back 
 	clear();
 	await engine.answer('A', 'Kiosztás.\n[KIOSZTÁS]');
 	await engine.answer('B', 'Kérdés a koordinátornak.');
-	assert.equal(log.at(-1), 'end elérte a 1 átadást, folytatható');
+	assert.equal(log.at(-1), 'end elérte a beállított 1 kört, folytatható');
 	assert.deepEqual(state.pending, { to: 'A', text: 'Kérdés a koordinátornak.' });
 	clear();
 	engine.resume();

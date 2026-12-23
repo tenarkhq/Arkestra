@@ -9,6 +9,7 @@ import { readableAgentError } from './agentErrors';
 import { artifactsFromSessionLines, mergeProduced, type ProducedArtifact } from './produced';
 import { handedTo, handoverRule } from './handover';
 import { tr } from './language';
+import { stepRounds } from './rounds';
 import { withoutSteps } from './steps';
 
 export type AuthorKind = 'user' | 'agent' | 'system';
@@ -214,6 +215,12 @@ export class Room {
 			const wanted = handedTo(reply, others);
 			handed = [...wanted, ...handed.filter(id => !wanted.includes(id))];
 		}
+	}
+
+	/** The user raised or lowered the most rounds by one step; a running exchange follows it at once. */
+	stepRounds(up: boolean): void {
+		stepRounds(this.state, up);
+		this.touch();
 	}
 
 	/** The user's message without a round: a template room routes it itself. */

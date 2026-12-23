@@ -585,7 +585,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 		try {
 			const outcome = await Promise.race([run.settled(), new Promise<'cancelled'>(resolve => token.onCancellationRequested(() => resolve('cancelled')))]);
 			if (outcome === 'ended' && run.state.pending) {
-				stream.markdown(vscode.l10n.t('The room reached its limit of {0} hand-overs. Type /continue to go on.', run.state.max) + '\n\n');
+				stream.markdown(vscode.l10n.t('The room reached the most rounds you set ({0}). Type /continue to go on.', Math.ceil(run.state.max / 2)) + '\n\n');
 			} else if (outcome === 'waiting' && run.state.code?.planState === 'waiting') {
 				stream.markdown(vscode.l10n.t('Approve the slice plan with /approve, or write what to change.') + '\n\n');
 			} else if (outcome === 'paused') {

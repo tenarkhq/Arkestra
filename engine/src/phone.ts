@@ -17,6 +17,7 @@ import { attachmentName } from '../../extensions/arkestra-rooms/src/images';
 import { agentGroups, rowState, withoutHidden, type AgentListing, type GroupItem, type HiddenSessions } from '../../extensions/arkestra-rooms/src/leftBar';
 import { importedRoomState, newRoomState, type Room, type RoomState } from '../../extensions/arkestra-rooms/src/room';
 import { matches, parseSections } from '../../extensions/arkestra-rooms/src/sections';
+import { lastStep, roundsOf } from '../../extensions/arkestra-rooms/src/rounds';
 import { SessionFollow } from '../../extensions/arkestra-rooms/src/sessionFollow';
 import { agentKind } from '../../extensions/arkestra-rooms/src/sessionHome';
 import { stepParts, stepsLabel } from '../../extensions/arkestra-rooms/src/steps';
@@ -105,6 +106,7 @@ export class Phone {
 			case 'phone.thread': return await this.thread(String(p.id));
 			case 'phone.open': return await this.adopt(String(p.agentId), String(p.session));
 			case 'phone.say': return await this.say(String(p.id), String(p.text ?? ''), p.command === 'approve' || p.command === 'continue' ? p.command : undefined, p.files);
+			case 'phone.rounds': (await this.host.room(String(p.id))).stepRounds(p.up === true); return true;
 			case 'phone.stop': this.host.stop(String(p.id)); return true;
 			case 'phone.new': return await this.start((Array.isArray(p.agentIds) ? p.agentIds : [p.agentId]).slice(0, 20).map(String), String(p.text ?? ''), p.files);
 			case 'phone.template': return await this.template(p);
@@ -185,12 +187,14 @@ export class Phone {
 		}));
 		const live = [...this.live.get(id) ?? []].map(([agentId, l]) => ({ name: this.host.registry.get(agentId)?.name ?? agentId, tools: l.tools.slice(-3), html: l.texts.map(t => renderMarkdown(t)).join('') }));
 		const t = s.template;
+		const rounds = roundsOf(s);
 		const waiting = t && !t.ended && !this.host.busy(id) ? Object.entries(t.waiting).map(([role, question]) => ({ name: t.members[role as 'A' | 'B'].name, html: renderMarkdown(question ?? '') })) : [];
 		return {
 			id, title: s.title, busy: this.host.busy(id), agents, messages, more: s.messages.length > MESSAGES, live,
 			questions: this.host.questions().filter(q => q.roomId === id),
 			...(t ? { template: { type: t.type, ...(t.ended ? { ended: t.ended } : {}), ...(this.host.paused(id) ? { paused: this.host.paused(id) } : {}), planWaiting: t.code?.planState === 'waiting', held: !!t.pending } } : {}),
 			waiting,
+			...(rounds !== undefined ? { rounds, roundsFull: rounds >= lastStep } : {}),
 		};
 	}
 

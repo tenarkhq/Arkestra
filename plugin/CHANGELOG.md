@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.5
+
+- The most rounds the agents may go on among themselves is set per thread, in its details.
+
 ## 0.9.4
 
 - Agents in one thread can hand over to each other and go on without a new message.

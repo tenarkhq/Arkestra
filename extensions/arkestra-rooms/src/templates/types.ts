@@ -61,7 +61,7 @@ export interface TemplateState {
 	readonly members: Record<Role, Member>;
 	/** The room's own folder: document versions, progress lists, audit documents. */
 	readonly folder: string;
-	/** Relays since the user last wrote, and the limit. */
+	/** Relays since the user last wrote, and the most of them (0: no limit; the user sets it, rounds.ts). */
 	rounds: number;
 	max: number;
 	/** Why the room stopped, when it did. */
