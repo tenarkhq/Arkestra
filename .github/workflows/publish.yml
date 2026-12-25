@@ -1,0 +1,97 @@
+# The plugin's new versions go to the two stores by themselves: a push to main that raises the version
+# (extensions/arkestra-rooms/package.json) is tested, packed and published. No key is kept anywhere: each store
+# trusts this workflow of this repository (Trusted Publishing) and gives it a credential for minutes.
+#
+# Once, by the owner of the two publisher accounts:
+#   - the first version is uploaded by hand; until then a store is skipped here
+#   - in each store's settings, under Trusted Publishing: this repository's owner and name, workflow publish.yml
+#     (Open VSX: only the namespace's owner can, which is claimed at github.com/EclipseFdn/open-vsx.org)
+name: Publish the plugin
+
+on:
+  push:
+    branches: [main]
+    paths: [extensions/arkestra-rooms/package.json]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-plugin
+  cancel-in-progress: false
+
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      marketplace: ${{ steps.stores.outputs.marketplace }}
+      openvsx: ${{ steps.stores.outputs.openvsx }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Tests
+        run: node scripts/test.mjs
+      - name: Pack for both stores
+        run: |
+          npm ci --prefix plugin
+          node plugin/build.mjs --store marketplace
+          node plugin/build.mjs --store openvsx
+      - name: What each store has
+        id: stores
+        run: |
+          VERSION="$(node -p 'require("./extensions/arkestra-rooms/package.json").version')"
+          ID="$(node -p 'const m = require("./plugin/manifest.json"); m.publisher + "." + m.name')"
+          for STORE in marketplace openvsx; do
+            STATE="$(node plugin/stores/state.mjs "${STORE}" "${ID}" "${VERSION}")"
+            echo "${STORE}=${STATE}" >> "${GITHUB_OUTPUT}"
+            echo "- ${STORE}: ${ID} ${VERSION} is ${STATE}" | tee -a "${GITHUB_STEP_SUMMARY}"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vsix
+          path: build/arkestra-*.vsix
+          if-no-files-found: error
+
+  marketplace:
+    needs: pack
+    if: github.ref == 'refs/heads/main' && needs.pack.outputs.marketplace == 'new'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vsix
+          path: vsix
+      - run: npm ci --ignore-scripts --prefix plugin/stores
+      - run: plugin/stores/node_modules/.bin/vsce publish --oidc --skip-duplicate --packagePath vsix/arkestra-*-marketplace.vsix
+
+  openvsx:
+    needs: pack
+    if: github.ref == 'refs/heads/main' && needs.pack.outputs.openvsx == 'new'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vsix
+          path: vsix
+      - run: npm ci --ignore-scripts --prefix plugin/stores
+      - run: plugin/stores/node_modules/.bin/ovsx publish --trusted-publishing --skip-duplicate --packagePath vsix/arkestra-*-openvsx.vsix

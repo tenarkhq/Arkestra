@@ -1,0 +1,9 @@
+{
+  "name": "arkestra-plugin-stores",
+  "private": true,
+  "description": "The two stores' own tools, for .github/workflows/publish.yml alone: the jobs that may publish install nothing else.",
+  "dependencies": {
+    "@vscode/vsce": "4.1.1",
+    "ovsx": "1.5.0"
+  }
+}
