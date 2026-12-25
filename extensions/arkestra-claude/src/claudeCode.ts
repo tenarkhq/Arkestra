@@ -5,7 +5,7 @@
 
 import { spawn as nodeSpawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
 import { homedir } from 'node:os';
-import type { Agent, AgentChoices, AgentEvent, ExistingSession, Usage, Message, Readiness, SessionEntry, SessionHistory, SessionMeta, TurnInput, WorkUpdate } from './rooms';
+import type { Agent, AgentChoices, AgentEvent, ExistingSession, Usage, Message, Readiness, SessionEntry, SessionHistory, SessionMeta, TurnInput, WorkUpdate, PermissionRequest } from './rooms';
 import { ClaudeHistory, LIST_SCRIPT, claudeMeta, claudePiece, claudeToolLine, localHistory, localListing, localSessionPath, locateScript, parseListing, readScript } from './sessions';
 import { followLocal, followRemote } from './follow';
 import { CloudClient, CREDENTIALS_SCRIPT } from './cloud';
@@ -24,6 +24,8 @@ export interface ClaudeCodeOptions {
 	readonly permissionMode: string;
 	/** The machine's and project's permission lists (AR22), passed as Claude Code's own allow and deny flags. */
 	readonly permissionRules?: () => { readonly allow: readonly string[]; readonly deny: readonly string[] };
+	/** Answers what neither the mode nor the lists decide: the user, wherever they are. Without it such a call is refused. */
+	readonly askPermission?: (request: PermissionRequest, signal: AbortSignal) => Promise<'allow' | 'deny' | undefined>;
 	readonly cwd: () => string | undefined;
 	/** The stored API key, or undefined to use the CLI's own login. */
 	readonly apiKey: () => Promise<string | undefined>;
@@ -50,6 +52,8 @@ interface RoomSession {
 	sharedVersion?: string;
 	/** An adopted session's folder (AR39): Claude Code finds a session only from its own folder. */
 	cwd?: string;
+	/** Started by this room and taken up again after a restart: when it is gone, a new one starts. */
+	kept?: boolean;
 }
 
 /** Turns transcript messages into the text Claude reads, author by author. */
@@ -358,6 +362,19 @@ export class ClaudeCodeAgent implements Agent {
 		}
 	}
 
+	/** This room's session, for the room to keep: the engine may restart between two turns. */
+	sessionOf(roomId: string): { readonly id: string; readonly seen: ReadonlySet<string>; readonly shared?: string } | undefined {
+		const s = this.sessions.get(roomId);
+		return s?.sessionId ? { id: s.sessionId, seen: s.seen, ...(s.sharedVersion !== undefined ? { shared: s.sharedVersion } : {}) } : undefined;
+	}
+
+	/** The session the room kept, after a restart. */
+	resumeSession(roomId: string, session: { readonly id: string; readonly shared?: string }, seen: readonly string[]): void {
+		if (!this.sessions.has(roomId)) {
+			this.sessions.set(roomId, { sessionId: session.id, seen: new Set(seen), kept: true, ...(session.shared !== undefined ? { sharedVersion: session.shared } : {}) });
+		}
+	}
+
 	/** Follows a session file live (AR39): here through the file system, on an SSH machine through `tail -F`. */
 	watchSession(sessionId: string, onEntries: (entries: readonly SessionEntry[], cursor: string, meta?: SessionMeta, lines?: readonly string[]) => void, cursor?: string): { dispose(): void } {
 		const options = { classify: claudePiece, meta: claudeMeta, keep: claudeToolLine, onEntries, ...(cursor !== undefined ? { cursor } : {}) };
@@ -463,8 +480,10 @@ export class ClaudeCodeAgent implements Agent {
 		const shared = input.shared && session.sharedVersion !== input.shared.version ? `${input.shared.text}\n\n` : '';
 		const prompt = session.sessionId ? `${shared}${body}` : `${ROOM_PREAMBLE}\n\n${shared}${body}`;
 
-		// Plan mode is Claude Code's own: it reads and plans, nothing is changed.
-		const args = ['-p', prompt, '--output-format', 'stream-json', '--verbose', '--permission-mode', input.mode === 'plan' ? 'plan' : this.options.permissionMode];
+		// Plan mode is Claude Code's own: it reads and plans, nothing is changed (so nothing is asked either).
+		// The message goes over stdin: a whole thread is longer than one command-line argument may be.
+		const ask = input.mode === 'plan' ? undefined : this.options.askPermission;
+		const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--permission-mode', input.mode === 'plan' ? 'plan' : this.options.permissionMode, ...(ask ? ['--permission-prompt-tool', 'stdio'] : [])];
 		if (session.sessionId) {
 			args.push('--resume', session.sessionId);
 		}
@@ -508,11 +527,26 @@ export class ClaudeCodeAgent implements Agent {
 			delete env.ANTHROPIC_API_KEY; // subscription: the CLI's own login
 		}
 
+		if (signal.aborted) {
+			return; // stopped before it started
+		}
 		// An adopted session runs in its own folder; on an SSH machine through `cd` (the machine folder is the default there).
 		const remoteCwd = !input.cwd && session.cwd && this.options.spawn ? session.cwd : undefined;
 		const [command, commandArgs] = remoteCwd ? ['sh', ['-c', 'cd "$1" || exit 98; shift; exec "$@"', 'sh', remoteCwd, this.options.command, ...args]] : [this.options.command, args];
-		const child = (this.options.spawn ?? nodeSpawn)(command, commandArgs, { cwd: input.cwd ?? (this.options.spawn ? undefined : session.cwd) ?? this.options.cwd(), env, stdio: ['ignore', 'pipe', 'pipe'] });
-		const kill = () => child.kill('SIGTERM');
+		const child = (this.options.spawn ?? nodeSpawn)(command, commandArgs, { cwd: input.cwd ?? (this.options.spawn ? undefined : session.cwd) ?? this.options.cwd(), env, stdio: ['pipe', 'pipe', 'pipe'] });
+		child.stdin?.on('error', () => { /* it ended before it read everything; 'close' reports it */ });
+		const tell = (value: unknown) => { if (child.stdin?.writable) { child.stdin.write(`${JSON.stringify(value)}\n`); } };
+		tell({ type: 'user', message: { role: 'user', content: prompt } });
+		// Over SSH only the connection could be killed, and Claude there would finish its turn: it is told to stop.
+		const kill = () => {
+			if (!this.options.spawn) {
+				child.kill('SIGTERM');
+				return;
+			}
+			tell({ type: 'control_request', request_id: 'stop', request: { subtype: 'interrupt' } });
+			child.stdin?.end();
+			setTimeout(() => child.kill('SIGTERM'), 5_000).unref();
+		};
 		signal.addEventListener('abort', kill);
 
 		let buffer = '';
@@ -520,7 +554,23 @@ export class ClaudeCodeAgent implements Agent {
 		let result: { isError: boolean; text?: string } | undefined;
 		let sawText = false;
 		let contextUsed: number | undefined;
+		let answered = false;
 		const handle = (line: string) => {
+			const asked = ask && permissionQuestion(line);
+			if (asked) {
+				const answer = (response: unknown) => tell({ type: 'control_response', response: { subtype: 'success', request_id: asked.id, response } });
+				if (asked.refuse) {
+					answer({ behavior: 'deny', message: asked.refuse });
+					return;
+				}
+				// The Activity view shows that the agent waits for the user's answer.
+				onEvent({ kind: 'work', work: { type: 'waiting', reason: asked.request.title } });
+				void ask(asked.request, signal).catch(() => undefined).then(d => {
+					onEvent({ kind: 'work', work: { type: 'waiting' } });
+					answer(d === 'allow' ? { behavior: 'allow', updatedInput: asked.input } : { behavior: 'deny', message: 'The user did not allow this.' });
+				});
+				return;
+			}
 			if (claudeToolLine(line)) {
 				onEvent({ kind: 'line', line }); // what Claude produced with its tools (AR26)
 			}
@@ -536,10 +586,14 @@ export class ClaudeCodeAgent implements Agent {
 				onEvent({ kind: 'usage', usage: { ...totals, ...(contextUsed !== undefined ? { context: { used: contextUsed, ...(window ? { window } : {}) } } : {}) } });
 			}
 			for (const event of parsed.events) {
+				answered = true;
 				sawText ||= event.kind === 'text';
 				onEvent(event);
 			}
 			result = parsed.result ?? result;
+			if (parsed.result) {
+				child.stdin?.end(); // one message a turn: with stdin open it would wait for the next
+			}
 		};
 		child.stdout?.setEncoding('utf8');
 		child.stdout?.on('data', (chunk: string) => {
@@ -562,8 +616,21 @@ export class ClaudeCodeAgent implements Agent {
 		if (buffer.trim()) {
 			handle(buffer);
 		}
+		if (answered && session.sessionId) {
+			// Also a turn stopped or failed midway leaves a session to go on with.
+			this.sessions.set(input.roomId, session);
+		}
 		if (signal.aborted) {
+			if (answered) {
+				input.transcript.forEach(m => session.seen.add(m.id));
+				session.sharedVersion = input.shared?.version ?? session.sharedVersion;
+			}
 			return;
+		}
+		if (session.kept && !answered && /No conversation found/i.test(`${result?.text ?? ''} ${stderr}`)) {
+			// The session kept from before the restart is gone from this machine: the thread starts a new one.
+			this.sessions.delete(input.roomId);
+			return await this.turn(input, onEvent, signal);
 		}
 		if (!result && where && (code === 127 || code === 126)) {
 			throw startProblem('Claude Code', { exitCode: code }, where)!;
@@ -593,6 +660,42 @@ export class ClaudeCodeAgent implements Agent {
 			child.on('error', e => { clearTimeout(timer); reject(e); });
 			child.on('close', code => { clearTimeout(timer); resolve({ code, out, err: err.trim().split('\n').at(-1) || undefined }); });
 		});
+	}
+}
+
+/** A question of Claude Code's (`--permission-prompt-tool stdio`): what it wants to do, in the permission lists' terms. */
+export function permissionQuestion(line: string): { readonly id: string; readonly input: unknown; readonly request: PermissionRequest; readonly refuse?: string } | undefined {
+	if (!line.includes('"control_request"')) {
+		return undefined;
+	}
+	let data: any;
+	try {
+		data = JSON.parse(line);
+	} catch {
+		return undefined;
+	}
+	if (data?.type !== 'control_request' || data.request?.subtype !== 'can_use_tool') {
+		return undefined;
+	}
+	const name = String(data.request.tool_name ?? '');
+	const input = data.request.input ?? {};
+	const str = (v: unknown) => typeof v === 'string' && v ? v : undefined;
+	const path = str(input.file_path) ?? str(input.notebook_path) ?? str(input.path);
+	const question = (request: PermissionRequest) => ({ id: String(data.request_id), input, request });
+	switch (name) {
+		case 'Bash':
+			return question({ tool: 'Bash', command: str(input.command) ?? '', title: `Run: ${str(input.command) ?? ''}` });
+		case 'Edit': case 'Write': case 'MultiEdit': case 'NotebookEdit':
+			return question({ tool: 'Edit', ...(path ? { path } : {}), title: `Change: ${path ?? 'a file'}` });
+		case 'Read': case 'Glob': case 'Grep':
+			return question({ tool: 'Read', ...(path ? { path } : {}), title: `Read: ${path ?? str(input.pattern) ?? 'files'}` });
+		case 'WebFetch':
+			return question({ tool: 'WebFetch', ...(str(input.url) ? { url: str(input.url) } : {}), title: `Open: ${str(input.url) ?? 'a page'}` });
+		// Its own dialogs have no place in a thread: the question belongs in the answer.
+		case 'AskUserQuestion': case 'ExitPlanMode':
+			return { ...question({ tool: name, title: name }), refuse: 'There is no dialog in this thread. Write it in your answer; the user replies there.' };
+		default:
+			return question({ tool: name, title: str(data.request.description) ? `${name}: ${data.request.description}` : name });
 	}
 }
 

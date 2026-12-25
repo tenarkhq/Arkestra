@@ -7,7 +7,7 @@ import * as assert from 'node:assert/strict';
 import { chmod, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
-import { ClaudeCodeAgent, permissionArgs, ROOM_PREAMBLE, parseLine, rateLimit, workOf, openElsewhere, runningElsewhere, runningScript } from '../claudeCode';
+import { ClaudeCodeAgent, type ClaudeCodeOptions, permissionArgs, ROOM_PREAMBLE, parseLine, rateLimit, workOf, openElsewhere, runningElsewhere, runningScript } from '../claudeCode';
 import type { AgentEvent, Message } from '../rooms';
 
 const FAKE = `#!/usr/bin/env node
@@ -15,31 +15,42 @@ const fs = require('fs');
 const args = process.argv.slice(2);
 if (args[0] === '--version') { console.log('2.1.300 (Claude Code)'); process.exit(0); }
 if (args[0] === 'auth') { console.log(JSON.stringify({ loggedIn: !process.env.FAKE_SIGNED_OUT })); process.exit(process.env.FAKE_SIGNED_OUT ? 1 : 0); }
-fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify({ args, key: process.env.ANTHROPIC_API_KEY ?? null }) + '\\n');
-const prompt = args[args.indexOf('-p') + 1];
-if (prompt.includes('FAIL')) {
-  console.log(JSON.stringify({ type: 'result', is_error: true, result: 'Invalid API key', session_id: 's1' }));
-  process.exit(1);
+const say = m => console.log(JSON.stringify(m));
+const done = text => say({ type: 'result', is_error: false, result: text, session_id: 's1' });
+let buffer = '', prompt;
+process.stdin.on('data', d => {
+  buffer += d;
+  let at;
+  while ((at = buffer.indexOf('\\n')) >= 0) { const m = JSON.parse(buffer.slice(0, at)); buffer = buffer.slice(at + 1); take(m); }
+});
+function take(m) {
+  if (m.type === 'control_response') { const r = m.response.response; say({ type: 'assistant', session_id: 's1', message: { content: [{ type: 'text', text: r.behavior + ' ' + JSON.stringify(r.updatedInput ?? r.message) }] } }); return done('x'); }
+  prompt = m.message.content;
+  fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify({ args, prompt, key: process.env.ANTHROPIC_API_KEY ?? null }) + '\\n');
+  if (args[args.indexOf('--resume') + 1] === 'gone') { console.error('No conversation found with session ID: gone'); process.exit(1); }
+  if (prompt.includes('FAIL')) { say({ type: 'result', is_error: true, result: 'Invalid API key', session_id: 's1' }); process.exit(1); }
+  if (prompt.includes('HANG')) { return; }
+  say({ type: 'system', subtype: 'init', session_id: 's1' });
+  if (prompt.includes('ASK')) { return say({ type: 'control_request', request_id: 'q1', request: { subtype: 'can_use_tool', tool_name: prompt.includes('DIALOG') ? 'AskUserQuestion' : 'Bash', input: { command: 'npm publish' } } }); }
+  say({ type: 'assistant', session_id: 's1', message: { content: [
+    { type: 'tool_use', name: 'Edit', input: { file_path: 'src/advisor/state.py' } },
+    { type: 'text', text: 'Done.' } ] } });
+  if (prompt.includes('HALF')) { return; }
+  done('Done.');
 }
-if (prompt.includes('HANG')) { setTimeout(() => {}, 60000); return; }
-console.log(JSON.stringify({ type: 'system', subtype: 'init', session_id: 's1' }));
-console.log(JSON.stringify({ type: 'assistant', session_id: 's1', message: { content: [
-  { type: 'tool_use', name: 'Edit', input: { file_path: 'src/advisor/state.py' } },
-  { type: 'text', text: 'Done.' } ] } }));
-console.log(JSON.stringify({ type: 'result', is_error: false, result: 'Done.', session_id: 's1' }));
 `;
 
 const msg = (kind: 'user' | 'agent' | 'system', id: string, text: string): Message =>
 	({ id: Math.random().toString(36), at: new Date().toISOString(), author: { kind, id, name: id === 'user' ? 'You' : id.toUpperCase() }, text });
 
-async function setup(apiKey?: string) {
+async function setup(apiKey?: string, askPermission?: ClaudeCodeOptions['askPermission']) {
 	const dir = await mkdtemp(path.join(tmpdir(), 'arkestra-claude-'));
 	const cli = path.join(dir, 'claude');
 	await writeFile(cli, FAKE);
 	await chmod(cli, 0o755);
 	process.env.FAKE_LOG = path.join(dir, 'log');
-	const agent = new ClaudeCodeAgent({ command: cli, permissionMode: 'acceptEdits', cwd: () => dir, apiKey: async () => apiKey });
-	const calls = async () => (await readFile(process.env.FAKE_LOG!, 'utf8')).trim().split('\n').map(l => JSON.parse(l) as { args: string[]; key: string | null });
+	const agent = new ClaudeCodeAgent({ command: cli, permissionMode: 'acceptEdits', cwd: () => dir, apiKey: async () => apiKey, ...(askPermission ? { askPermission } : {}) });
+	const calls = async () => (await readFile(process.env.FAKE_LOG!, 'utf8')).trim().split('\n').map(l => JSON.parse(l) as { args: string[]; prompt: string; key: string | null });
 	return { agent, calls };
 }
 
@@ -56,10 +67,10 @@ test('the first turn sends the preamble and the whole thread, the next resumes t
 	await agent.turn({ roomId: 'r', transcript: t2 }, () => { }, new AbortController().signal);
 
 	const [first, second] = await calls();
-	const p1 = first.args[first.args.indexOf('-p') + 1];
+	const p1 = first.prompt;
 	assert.ok(p1.startsWith(ROOM_PREAMBLE) && p1.includes('fix the stop state') && p1.includes('[CODEX (agent)]'));
 	assert.ok(!first.args.includes('--resume'));
-	const p2 = second.args[second.args.indexOf('-p') + 1];
+	const p2 = second.prompt;
 	assert.equal(p2, '[You]\nnow the test');
 	assert.deepEqual(second.args.slice(second.args.indexOf('--resume'), second.args.indexOf('--resume') + 2), ['--resume', 's1']);
 	const mode = (c: { args: string[] }) => c.args[c.args.indexOf('--permission-mode') + 1];
@@ -93,6 +104,53 @@ test('cancelling a turn stops the CLI', async () => {
 	await turn;
 });
 
+test('a call neither the mode nor the lists decide is asked; the answer goes back to the CLI, a dialog is refused, Plan mode asks nothing', async () => {
+	const asked: unknown[] = [];
+	let answer: 'allow' | 'deny' | undefined = 'allow';
+	const { agent, calls } = await setup(undefined, async request => { asked.push(request); return answer; });
+	const run = async (text: string, mode?: 'plan') => {
+		const events: AgentEvent[] = [];
+		await agent.turn({ roomId: text, transcript: [msg('user', 'user', text)], ...(mode ? { mode } : {}) }, e => events.push(e), new AbortController().signal);
+		return events;
+	};
+	const events = await run('ASK 1');
+	assert.deepEqual(asked, [{ tool: 'Bash', command: 'npm publish', title: 'Run: npm publish' }]);
+	assert.deepEqual(events, [{ kind: 'work', work: { type: 'waiting', reason: 'Run: npm publish' } }, { kind: 'work', work: { type: 'waiting' } }, { kind: 'text', text: 'allow {"command":"npm publish"}' }]);
+	answer = 'deny';
+	assert.deepEqual((await run('ASK 2')).at(-1), { kind: 'text', text: 'deny "The user did not allow this."' });
+	assert.match((await run('ASK DIALOG')).map(e => e.kind === 'text' ? e.text : '').join(''), /^deny "There is no dialog/);
+	assert.equal(asked.length, 2);
+	await run('plan', 'plan');
+	assert.deepEqual((await calls()).map(c => c.args.includes('--permission-prompt-tool')), [true, true, true, false]);
+});
+
+test('a thread longer than a command-line argument may be reaches the CLI whole', async () => {
+	const { agent, calls } = await setup();
+	await agent.turn({ roomId: 'r', transcript: Array.from({ length: 300 }, (_, i) => msg('user', 'user', `${i} ${'x'.repeat(1000)}`)) }, () => { }, new AbortController().signal);
+	assert.ok((await calls())[0].prompt.length > 300_000);
+});
+
+test('a turn stopped midway leaves its session to go on with; one kept over a restart goes on, a lost one starts anew', async () => {
+	const { agent } = await setup();
+	const abort = new AbortController();
+	const first = msg('user', 'user', 'HALF');
+	await agent.turn({ roomId: 'r', transcript: [first] }, e => { if (e.kind === 'text') { abort.abort(); } }, abort.signal);
+	const kept = agent.sessionOf('r')!;
+	assert.equal(kept.id, 's1');
+	assert.ok(kept.seen.has(first.id));
+
+	const later = await setup();
+	later.agent.resumeSession('r', { id: 's1' }, [first.id]);
+	later.agent.resumeSession('lost', { id: 'gone' }, [first.id]);
+	const next = msg('user', 'user', 'go on');
+	await later.agent.turn({ roomId: 'r', transcript: [first, next] }, () => { }, new AbortController().signal);
+	await later.agent.turn({ roomId: 'lost', transcript: [msg('user', 'user', 'old'), next] }, () => { }, new AbortController().signal);
+	const [resumed, tried, anew] = await later.calls();
+	assert.ok(resumed.args.includes('--resume') && resumed.prompt === '[You]\ngo on');
+	assert.ok(tried.args.includes('gone'));
+	assert.ok(!anew.args.includes('--resume') && anew.prompt.startsWith(ROOM_PREAMBLE) && anew.prompt.includes('old'));
+});
+
 test('readiness: found CLI is ready, a missing one says install, a signed-out one says sign in unless a key is set', async () => {
 	assert.deepEqual(await (await setup()).agent.readiness(), { ready: true });
 	process.env.FAKE_SIGNED_OUT = '1';
@@ -124,7 +182,7 @@ test('the shared rules go to a session once per version: again only when they ch
 	await agent.turn({ roomId: 'r', transcript: t2, shared: { text: 'KÖZÖS v1', version: 'v1' } }, () => { }, new AbortController().signal);
 	const t3 = [...t2, msg('user', 'user', 'third')];
 	await agent.turn({ roomId: 'r', transcript: t3, shared: { text: 'KÖZÖS v2', version: 'v2' } }, () => { }, new AbortController().signal);
-	const prompts = (await calls()).map(c => c.args[c.args.indexOf('-p') + 1]);
+	const prompts = (await calls()).map(c => c.prompt);
 	assert.ok(prompts[0].startsWith(ROOM_PREAMBLE) && prompts[0].includes('KÖZÖS v1\n\n[You]\nfirst'));
 	assert.equal(prompts[1], '[You]\nsecond');
 	assert.equal(prompts[2], 'KÖZÖS v2\n\n[You]\nthird');

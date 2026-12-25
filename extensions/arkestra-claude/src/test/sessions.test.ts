@@ -87,9 +87,12 @@ const msg = (kind: 'user' | 'agent', text: string): Message => ({ id: Math.rando
 
 test('an adopted session goes on with --resume in its own folder, and gets only what it has not seen', async () => {
 	const calls: { command: string; args: string[]; cwd?: string }[] = [];
+	let sent = '';
 	const fakeSpawn = (command: string, args: string[], options: SpawnOptions) => {
 		calls.push({ command, args, cwd: options.cwd as string | undefined });
-		return spawn(process.execPath, ['-e', 'console.log(JSON.stringify({ type: "result", is_error: false, result: "ok", session_id: process.argv[1] }))', ID(7)], { stdio: ['ignore', 'pipe', 'pipe'] });
+		const child = spawn(process.execPath, ['-e', 'process.stdin.on("data", d => { require("fs").writeSync(2, d); console.log(JSON.stringify({ type: "result", is_error: false, result: "ok", session_id: process.argv[1] })); })', ID(7)], { stdio: ['pipe', 'pipe', 'pipe'] });
+		child.stderr!.on('data', d => { sent += d; });
+		return child;
 	};
 	const old = [msg('user', 'fix the stop'), msg('agent', 'Fixed.')];
 	const next = msg('user', 'now deploy');
@@ -104,7 +107,7 @@ test('an adopted session goes on with --resume in its own folder, and gets only 
 	assert.deepEqual(r.args.slice(2, 5), ['sh', '/home/r/atlas', 'claude']);
 	const rest = r.args.slice(5);
 	assert.equal(rest[rest.indexOf('--resume') + 1], ID(7));
-	const prompt = rest[rest.indexOf('-p') + 1];
+	const prompt = JSON.parse(sent).message.content as string;
 	assert.ok(prompt.includes('now deploy') && !prompt.includes('fix the stop') && !prompt.startsWith(ROOM_PREAMBLE), prompt);
 
 });
@@ -161,6 +164,10 @@ test('a linked session names the session that started it (its desktop-app id); r
 	await writeFile(path.join(running, '123.json'), JSON.stringify({ pid: 123, sessionId: ID(1), hostSessionId: PARENT, name: 'Demo App' }));
 	await writeFile(path.join(running, '124.json'), JSON.stringify({ pid: 124, sessionId: ID(2), hostSessionId: CHILD_HOST }));
 	await writeFile(path.join(running, '125.json'), JSON.stringify({ pid: 125, sessionId: ID(9) }));
+	// Three different times: with equal ones the order is each reader's own.
+	for (const n of [1, 2, 3]) {
+		await utimes(path.join(chats, `${ID(n)}.jsonl`), 1700000000 + n, 1700000000 + n);
+	}
 	const here = parseListing(await localListing(home));
 	const byId = new Map(here.map(s => [s.id, s]));
 	assert.equal(byId.get(ID(1))?.host, PARENT);

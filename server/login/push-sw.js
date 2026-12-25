@@ -1,5 +1,5 @@
-// Arkestra's push service worker (scope /_arkestra/login/). A push carries nothing: on each one this asks the
-// gate, with the login cookie, for the newest notices and shows those this device has not shown yet.
+// Arkestra's push service worker (scope /_arkestra/login/). A push carries its notice, sealed for this device. An empty
+// one (the device gave its keys before that) asks the gate, with the login cookie, for the notices not shown yet.
 const SEEN = "arkestra-push-seen";
 const ICON = "/_arkestra/login/apple-touch-icon.png";
 
@@ -16,15 +16,16 @@ async function remember(at) {
   try { await (await caches.open(SEEN)).put("/seen", new Response(String(at))); } catch {}
 }
 
-async function show() {
+async function show(data) {
   let notices = [];
-  try {
+  try { if (data) notices = [data.json()]; } catch {}
+  if (!notices.length) try {
     const res = await fetch(`/_arkestra/push/latest?since=${await lastSeen()}`, { credentials: "same-origin", cache: "no-store" });
     if (res.ok) notices = (await res.json()).notices ?? [];
   } catch {}
   // Every push must show something (browsers drop a site that stays silent); without a login there is no detail.
   if (!notices.length) {
-    return self.registration.showNotification("Arkestra", { body: "Something changed in a room.", tag: "arkestra", icon: ICON });
+    return self.registration.showNotification("Arkestra", { body: /^hu/.test(self.navigator.language) ? "Történt valami az egyik szobában." : "Something changed in a room.", tag: "arkestra", icon: ICON });
   }
   for (const n of notices) {
     await self.registration.showNotification(n.title, { body: n.body, tag: n.room ?? n.id, data: { room: n.room }, icon: ICON, renotify: true });
@@ -34,7 +35,7 @@ async function show() {
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
-self.addEventListener("push", (event) => event.waitUntil(show()));
+self.addEventListener("push", (event) => event.waitUntil(show(event.data)));
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const room = event.notification.data?.room;

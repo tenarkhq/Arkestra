@@ -47,9 +47,16 @@ notifications `{ event, ... }`:
 - `sections.get`, `sections.set` (the left bar's sections: one list for every page and the phone).
 - `phone.*` (`engine/src/phone.ts`) makes what the phone page (`server/m`) shows: `phone.home`, `phone.thread`,
   `phone.open` (a CLI session as a thread), `phone.say`, `phone.stop`, `phone.new`, `phone.template`,
-  `phone.options`, `phone.delete`, `phone.setup`; `permission.answer` answers a question there. The gate passes only these on (`POST
+  `phone.options`, `phone.delete`, `phone.setup`, `phone.rounds`; `permission.answer` answers a question there. The gate passes only these on (`POST
   /_arkestra/call`), and tells the page that something changed (`GET /_arkestra/events`).
 - A local agent's turn works in its thread's own project folder, whichever page or phone sent the message.
+
+## A restart
+
+- Who works where is kept in `engine-working.json`. A stop breaks the turns off, saves what they wrote, and leaves
+  that file; the next start writes into those rooms who was cut, and a template room stands paused for Continue.
+- Each room keeps its agents' CLI sessions (`sessions`: the id and the last message it was given), so the next turn
+  goes on in the same session with only the new messages. One that is gone starts anew with the whole thread.
 
 ## Steps
 

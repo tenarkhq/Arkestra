@@ -255,3 +255,44 @@ test('a message sent into the session through the Claude app comes back once: ti
 	assert.equal(sentHere(msgs, 'something else'), -1);
 	assert.equal(sentHere([...msgs.slice(0, 2), { ...msgs[2], source: { agent: 'claude', entry: 'e1' } }], 'mehet a build'), -1, 'already tied');
 });
+
+test('the room keeps each agent\'s session and what it has been given; a new engine takes it up from there', async () => {
+	const taken: unknown[] = [];
+	const make = (fail = false) => {
+		const seen = new Set<string>();
+		const agent: Agent = {
+			id: 'claude', name: 'Claude', detail: 'test', readiness: async () => ({ ready: true }),
+			turn: async (input, onEvent) => { if (fail) { throw new Error('quota'); } input.transcript.forEach(m => seen.add(m.id)); onEvent({ kind: 'text', text: 'ok' }); },
+			sessionOf: () => ({ id: 's1', seen, shared: 'v1' }),
+			resumeSession: (roomId, session, ids) => { taken.push([roomId, session.id, session.shared, ids.length]); },
+		};
+		const registry = new AgentRegistry();
+		registry.register(agent);
+		return registry;
+	};
+	const state = newRoomState('t');
+	const room = new Room(state, make());
+	await room.invite('claude');
+	await room.say('one', () => { }, new AbortController().signal);
+	const given = state.messages.find(m => m.text === 'one')!.id;
+	assert.deepEqual(state.sessions, { claude: { id: 's1', upTo: given, shared: 'v1' } });
+	assert.deepEqual(taken, []);
+
+	const again = JSON.parse(JSON.stringify(state)) as RoomState;
+	await new Room(again, make(true)).say('two', () => { }, new AbortController().signal);
+	assert.deepEqual(taken, [[state.id, 's1', 'v1', 2]]);
+	assert.equal(again.sessions!.claude.upTo, given, 'a turn that failed gave the session nothing');
+});
+
+test('the list reads a room again only when its file changed', async () => {
+	const store = new RoomStore(await mkdtemp(path.join(tmpdir(), 'arkestra-list-')));
+	const state = newRoomState('first');
+	await store.save(state);
+	const [one] = await store.list();
+	assert.equal((await store.list())[0], one);
+	state.title = 'second';
+	await store.save(state);
+	assert.equal((await store.list())[0].title, 'second');
+	await store.remove(state.id);
+	assert.deepEqual(await store.list(), []);
+});

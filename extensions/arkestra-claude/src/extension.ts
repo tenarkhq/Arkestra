@@ -5,7 +5,7 @@
 import * as vscode from 'vscode';
 import { ClaudeCodeAgent, type ClaudeCodeOptions } from './claudeCode';
 import type { ArkestraConnectionsApi } from './connections';
-import type { Agent, ArkestraRoomsApi, Readiness } from './rooms';
+import type { Agent, ArkestraRoomsApi, PermissionRequest, Readiness } from './rooms';
 
 const KEY = 'arkestra.claude.apiKey';
 const INSTALL_GUIDE = 'https://docs.claude.com/en/docs/claude-code/setup';
@@ -60,6 +60,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 		get permissionMode() { return config().get<string>('permissionMode') || 'acceptEdits'; },
 		cwd: () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
 		permissionRules: () => api.permissions?.rules('local') ?? { allow: [], deny: [] },
+		askPermission: api.permissions && ((request, signal) => api.permissions!.ask('Claude', 'local', request, signal)),
 		apiKey: async () => {
 			const auth = config().get<string>('auth') || 'auto';
 			if (auth === 'subscription') {
@@ -99,6 +100,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 				cwd: { value: () => undefined },
 				identity: { value: { id: `claude@${machine.id}`, name: `Claude · ${machine.name}`, where: machine.name } },
 				permissionRules: { value: () => api.permissions?.rules(machine.id) ?? { allow: [], deny: [] } },
+				askPermission: { value: api.permissions && ((request: PermissionRequest, signal: AbortSignal) => api.permissions!.ask(`Claude · ${machine.name}`, machine.id, request, signal)) },
 				// The machine's own Claude Code login, unless an API key is asked for outright.
 				apiKey: { value: async () => config().get<string>('auth') === 'apiKey' ? context.secrets.get(KEY) : undefined },
 			});

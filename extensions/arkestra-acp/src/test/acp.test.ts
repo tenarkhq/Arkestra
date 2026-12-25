@@ -88,10 +88,12 @@ test('the next turn sends only what is new, in the same session; another room ge
 });
 
 test('cancel stops the turn without an error; a dismissed permission is declined', async () => {
-	const { agent } = await setup({}, async () => undefined);
+	const { agent, log } = await setup({}, async () => undefined);
 	try {
+		const early = AbortSignal.abort(); // before the agent even started: nothing is sent
+		assert.deepEqual(await turn(agent, 'r0', [msg(1, 'user', 'me', 'WAIT')], early), []);
 		const abort = new AbortController();
-		setTimeout(() => abort.abort(), 200);
+		const poll = setInterval(() => void log().then(l => { if (l.some(x => x.startsWith('prompt'))) { clearInterval(poll); abort.abort(); } }), 50);
 		assert.deepEqual(await turn(agent, 'r1', [msg(1, 'user', 'me', 'WAIT')], abort.signal), []);
 		const events = await turn(agent, 'r1', [msg(1, 'user', 'me', 'WAIT'), msg(2, 'user', 'me', 'go')]);
 		const last = events.at(-1);

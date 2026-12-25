@@ -59,6 +59,8 @@ export interface RoomState {
 	 * where the live follow goes on (the agent's own cursor).
 	 */
 	adopted?: Record<string, AdoptedSession>;
+	/** The session each agent works in here, the last message it was given and the shared rules' version it has: kept, so a restart goes on in it. */
+	sessions?: Record<string, { readonly id: string; readonly upTo: string; readonly shared?: string }>;
 	/** What the agents produced with their tools (AR26): files they wrote, artifacts they published. */
 	produced?: ProducedArtifact[];
 	/** The user named the thread here: the name of the session it continues no longer replaces it. */
@@ -327,6 +329,7 @@ export class Room {
 
 	private async runTurn(agent: Agent, sink: TurnSink, signal: AbortSignal, free = false): Promise<string> {
 		let reply = '';
+		let given: string | undefined;
 		const lines: string[] = [];
 		const shared = await this.sharedFor(agent, free);
 		sink(agent, { kind: 'start' });
@@ -335,11 +338,17 @@ export class Room {
 			if (adopted && agent.adoptSession) {
 				agent.adoptSession(this.id, { id: adopted.session, ...(adopted.cwd ? { cwd: adopted.cwd } : {}) }, seenBy(this.state.messages, agent.id, adopted.upTo));
 			}
+			const kept = adopted ? undefined : this.state.sessions?.[agent.id];
+			if (kept) {
+				const upTo = this.state.messages.findIndex(m => m.id === kept.upTo);
+				agent.resumeSession?.(this.id, kept, this.state.messages.slice(0, upTo + 1).map(m => m.id));
+			}
 			const choice = this.state.choices?.[agent.id];
 			// No model chosen here: an adopted session goes on with the model it has been running.
 			const model = choice?.model ?? adopted?.model;
 			// The step lines of adopted sessions are for the eye: the agents get the answers' words.
 			const messages = this.state.messages.map(m => m.text.includes('<arkestra-step') ? { ...m, text: withoutSteps(m.text) } : m);
+			given = messages.at(-1)?.id;
 			const transcript = this.forAgent ? [...await this.forAgent(agent, messages)] : [...messages];
 			const where = agent.id.includes('@') ? undefined : this.where?.();
 			const folder = this.state.template?.folder ?? where?.folder;
@@ -357,10 +366,14 @@ export class Room {
 			// A CLI that is not there says so in plain words (`spawn claude ENOENT` is not for the user).
 			const machine = agent.id.includes('@') ? agent.name.split(' · ')[1] || agent.id.slice(agent.id.indexOf('@') + 1) : undefined;
 			const text = readableAgentError(error instanceof Error ? error.message : String(error), agent.id, machine).text;
-			sink(agent, { kind: 'error', text });
-			reply += reply ? `\n\n[error] ${text}` : `[error] ${text}`;
+			// A turn the user or the engine stopped did not fail: its agent only broke off.
+			if (!signal.aborted) {
+				sink(agent, { kind: 'error', text });
+				reply += reply ? `\n\n[error] ${text}` : `[error] ${text}`;
+			}
 		}
 		sink(agent, { kind: 'end' });
+		this.keepSession(agent, given);
 		const producedSome = lines.length > 0 && this.produce(agent.id, lines);
 		if (reply) {
 			this.append({ kind: 'agent', id: agent.id, name: agent.name }, reply);
@@ -369,6 +382,15 @@ export class Room {
 		}
 		await this.afterTurn?.(agent, reply).catch(() => undefined);
 		return reply;
+	}
+
+	/** Keeps the session the turn ran in, with the last message it was given; the room is saved with the answer. */
+	private keepSession(agent: Agent, upTo: string | undefined): void {
+		const session = this.state.adopted?.[agent.id] ? undefined : agent.sessionOf?.(this.id);
+		// A turn that never reached the session (an error, stopped at once) leaves what was kept before.
+		if (session && upTo && session.seen.has(upTo)) {
+			this.state.sessions = { ...this.state.sessions, [agent.id]: { id: session.id, upTo, ...(session.shared !== undefined ? { shared: session.shared } : {}) } };
+		}
 	}
 
 	private append(author: Author, text: string, to?: readonly string[]): void {

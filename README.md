@@ -7,8 +7,9 @@ It is built on a cleaned-up and reshaped VS Code (Code OSS) base. The surface
 aims to be as simple as Cursor, and more beautiful. It mixes the functions of the
 ChatGPT and Claude desktop apps with a room engine of its own.
 
-**Status: design phase.** The UI is being drawn and the feature list settled.
-No code has been written yet.
+**Status: in daily use, before 1.0.** The browser edition on a Linux server and its phone
+page run; the plugin for VS Code and Cursor builds from the same sources. The desktop
+apps for macOS, Windows and Linux are pre-releases, not signed yet.
 
 ## Platforms
 
@@ -182,9 +183,17 @@ sudo scripts/install-server.sh --domain arkestra.example.com --caddy --with-clis
 - On a phone the same address opens a page made for it: the threads and
   rooms, writing, permission questions and notifications, without the editor.
   Add it to the home screen; an iPhone allows notifications only from there.
+- Every night the rooms, settings and the login are packed into `/var/backups/arkestra`
+  (the last 14 days, readable by root only). It is on the same machine: copy it elsewhere
+  if the machine itself may be lost.
 - Later, `git pull` and `sudo scripts/install-server.sh --update`: it waits
   until no room has a turn running and keeps the previous build in
   `/opt/arkestra/editor.old`.
+
+## Tests
+
+`node scripts/test.mjs` bundles and runs every test with nothing but Node; CI does the same
+on each push.
 
 ## As a plugin for VS Code and Cursor
 

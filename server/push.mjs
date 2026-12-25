@@ -1,8 +1,9 @@
 // Web Push to the devices where notifications were turned on (taken over from 2ARK).
-// The push carries no payload, so nothing is encrypted here: the page's service worker wakes up, asks the daemon for
-// the newest notices (with the login cookie) and shows them. The daemon signs each push with its own VAPID key
+// The notice travels in the push itself, encrypted for the one device (RFC 8291): it shows also when the login on that
+// device has run out. A device that gave no keys yet gets an empty push, and its service worker asks the daemon for
+// the newest notices (with the login cookie). The daemon signs each push with its own VAPID key
 // (RFC 8292, ES256), made once and kept beside the room store with the subscriptions.
-import { createPrivateKey, createPublicKey, generateKeyPairSync, randomUUID, sign } from "node:crypto";
+import { createCipheriv, createECDH, createHmac, createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, randomUUID, sign } from "node:crypto";
 import { readFile, writeFile, rename, mkdir } from "node:fs/promises";
 import path from "node:path";
 
@@ -29,6 +30,26 @@ function pushEndpoint(raw, allowHost) {
   if (allowHost?.(url)) return url.href;
   if (url.protocol !== "https:" || url.username || url.password || url.port) return null;
   return PUSH_HOSTS.some((re) => re.test(url.hostname)) ? url.href : null;
+}
+
+// The keys a browser gives with its subscription: a P-256 point and a 16 byte secret; anything else is no key.
+function deviceKeys(keys) {
+  const p256dh = Buffer.from(String(keys?.p256dh ?? ""), "base64url"), auth = Buffer.from(String(keys?.auth ?? ""), "base64url");
+  return p256dh.length === 65 && p256dh[0] === 4 && auth.length === 16 ? { p256dh: b64url(p256dh), auth: b64url(auth) } : null;
+}
+
+// One push message for one device: aes128gcm (RFC 8188) with keys from RFC 8291. `fixed` is for the test's known values.
+export function encryptPush(text, keys, fixed = {}) {
+  const hmac = (key, ...parts) => createHmac("sha256", key).update(Buffer.concat(parts.map((p) => Buffer.from(p)))).digest();
+  const device = Buffer.from(keys.p256dh, "base64url");
+  const own = createECDH("prime256v1");
+  if (fixed.privateKey) own.setPrivateKey(fixed.privateKey); else own.generateKeys();
+  const salt = fixed.salt ?? randomBytes(16);
+  const secret = hmac(Buffer.from(keys.auth, "base64url"), own.computeSecret(device));
+  const base = hmac(salt, hmac(secret, "WebPush: info\0", device, own.getPublicKey(), [1]));
+  const cipher = createCipheriv("aes-128-gcm", hmac(base, "Content-Encoding: aes128gcm\0", [1]).subarray(0, 16), hmac(base, "Content-Encoding: nonce\0", [1]).subarray(0, 12));
+  const sealed = Buffer.concat([cipher.update(Buffer.concat([Buffer.from(text), Buffer.from([2])])), cipher.final(), cipher.getAuthTag()]);
+  return Buffer.concat([salt, Buffer.from([0, 0, 16, 0, 65]), own.getPublicKey(), sealed]);
 }
 
 export class PushHub {
@@ -68,16 +89,17 @@ export class PushHub {
     return this.subs.find((s) => s.endpoint === endpoint) ?? null;
   }
 
-  // One device: its endpoint, a name to tell it apart, and which kinds of notice it wants.
-  async subscribe({ endpoint, label, kinds }) {
+  // One device: its endpoint and keys, a name to tell it apart, and which kinds of notice it wants (kept when not told).
+  async subscribe({ endpoint, label, kinds, keys }) {
     const href = pushEndpoint(endpoint, this.allowHost);
     if (!href) throw Object.assign(new Error("unknown push service"), { status: 400 });
-    const wanted = Object.fromEntries(PUSH_KINDS.map((k) => [k, kinds?.[k] !== false]));
     const old = this.find(href);
-    if (old) Object.assign(old, { label: String(label ?? old.label).slice(0, 60), kinds: wanted });
+    const wanted = Object.fromEntries(PUSH_KINDS.map((k) => [k, (kinds ?? old?.kinds)?.[k] !== false]));
+    const sealed = deviceKeys(keys) ?? old?.keys;
+    if (old) Object.assign(old, { label: String(label ?? old.label).slice(0, 60), kinds: wanted, ...(sealed ? { keys: sealed } : {}) });
     else {
       if (this.subs.length >= MAX_SUBSCRIPTIONS) this.subs.shift(); // the oldest device makes room
-      this.subs.push({ endpoint: href, label: String(label ?? "").slice(0, 60), kinds: wanted, at: Date.now() });
+      this.subs.push({ endpoint: href, label: String(label ?? "").slice(0, 60), kinds: wanted, ...(sealed ? { keys: sealed } : {}), at: Date.now() });
     }
     await this.save();
     return this.find(href);
@@ -89,12 +111,12 @@ export class PushHub {
     if (this.subs.length !== before) await this.save();
   }
 
-  // A notice for the devices that want its kind: kept for the service worker, then one empty push per device.
+  // A notice for the devices that want its kind: kept for the service worker, then one push per device.
   notify({ kind, room, title, body }) {
     const notice = { id: randomUUID(), kind, room: room ?? null, title: String(title).slice(0, 120), body: String(body ?? "").slice(0, 300), at: Date.now() };
     this.notices = [...this.notices.filter((n) => Date.now() - n.at < NOTICE_TTL_MS), notice].slice(-MAX_NOTICES);
     const targets = this.subs.filter((s) => s.kinds?.[kind] !== false);
-    return Promise.allSettled(targets.map((s) => this.send(s, kind === "done" ? "normal" : "high")));
+    return Promise.allSettled(targets.map((s) => this.send(s, kind === "done" ? "normal" : "high", notice)));
   }
 
   // The newest notices, for the service worker that woke up on a push.
@@ -110,11 +132,13 @@ export class PushHub {
     return `vapid t=${header}.${claims}.${b64url(signature)}, k=${this.publicKey}`;
   }
 
-  async send(sub, urgency) {
+  async send(sub, urgency, notice) {
     try {
+      const body = sub.keys && notice ? encryptPush(JSON.stringify(notice), sub.keys) : null;
       const res = await this.fetchImpl(sub.endpoint, {
         method: "POST",
-        headers: { Authorization: this.vapidHeader(sub.endpoint), TTL: "86400", Urgency: urgency, "Content-Length": "0" },
+        headers: { Authorization: this.vapidHeader(sub.endpoint), TTL: "86400", Urgency: urgency, ...(body ? { "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream" } : { "Content-Length": "0" }) },
+        ...(body ? { body } : {}),
         signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
       });
       // 404/410: the device unsubscribed or the browser dropped it; it is forgotten here too.

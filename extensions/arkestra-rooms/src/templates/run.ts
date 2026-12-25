@@ -44,6 +44,8 @@ export class TemplateRun {
 	private readonly listeners = new Set<(e: RunEvent) => void>();
 	private abort = new AbortController();
 	private pausedWith: string | undefined;
+	/** Whose turn was cut or failed: a bare Continue gives it to them again. */
+	private readonly cut = new Set<Role>();
 
 	constructor(private readonly room: Room, readonly state: TemplateState, io: TemplateIO, private readonly onActivity?: (role: Role, agentId: string, event: AgentEvent | { kind: 'start' } | { kind: 'end' }) => void) {
 		this.engine = new TemplateEngine(state, io, {
@@ -118,6 +120,20 @@ export class TemplateRun {
 		this.emit({ kind: 'paused', reason });
 	}
 
+	/** The engine restarted while these agents worked: the room stands paused, and Continue gives them the turn again. */
+	interrupted(agentIds: readonly string[], reason: string): void {
+		for (const role of ['A', 'B'] as Role[]) {
+			if (agentIds.includes(this.state.members[role].id)) {
+				this.cut.add(role);
+			}
+		}
+		this.pausedWith = reason;
+	}
+
+	wasCut(role: Role): boolean {
+		return this.cut.has(role);
+	}
+
 	/** Clears a pause before the user's word or Continue goes to the engine. */
 	unpause(): void {
 		if (this.abort.signal.aborted) {
@@ -157,6 +173,7 @@ export class TemplateRun {
 			try {
 				while (this.pending[role] && !this.pausedWith) {
 					this.pending[role] = false;
+					this.cut.delete(role);
 					this.emit({ kind: 'start', role, name: member.name });
 					const reply = await this.room.turnOf(member.id, (agent, event) => {
 						this.onActivity?.(role, agent.id, event);
@@ -178,6 +195,9 @@ export class TemplateRun {
 			} catch (error) {
 				this.pause(`${member.name}: ${error instanceof Error ? error.message : String(error)}`);
 			} finally {
+				if (this.pausedWith) {
+					this.cut.add(role);
+				}
 				this.running[role] = undefined;
 				if (!this.running[other(role)]) {
 					this.emit({ kind: 'settled' });
@@ -210,7 +230,7 @@ export async function templateWord(run: TemplateRun, room: Room, word: TemplateW
 		} else {
 			run.state.ended = undefined;
 			for (const role of ['A', 'B'] as Role[]) {
-				if (run.state.waiting[role] === undefined) {
+				if (run.state.waiting[role] === undefined && !run.wasCut(role)) {
 					continue;
 				}
 				await run.engine.user(word.continueText, [role]);

@@ -16,6 +16,9 @@ export class RoomStore {
 		return path.join(this.dir, `${id}.json`);
 	}
 
+	/** The rooms as last read, while their files stay the same: a list over many long threads reads only the changed ones. */
+	private readonly known = new Map<string, { at: number; size: number; state: RoomState }>();
+
 	private readonly writing = new Map<string, Promise<void>>();
 
 	/** One room's saves go one after another: two at once would race over the same temporary file. */
@@ -26,6 +29,7 @@ export class RoomStore {
 			const temp = `${target}.${process.pid}.tmp`;
 			await fs.writeFile(temp, JSON.stringify(state, null, '\t'), 'utf8');
 			await fs.rename(temp, target);
+			this.known.delete(state.id);
 		});
 		this.writing.set(state.id, write);
 		try {
@@ -51,6 +55,23 @@ export class RoomStore {
 	/** Deletes a room for good. */
 	async remove(id: string): Promise<void> {
 		await fs.rm(this.file(id), { force: true });
+		this.known.delete(id);
+	}
+
+	private async listed(id: string): Promise<RoomState | undefined> {
+		const stat = await fs.stat(this.file(id)).catch(() => undefined);
+		if (!stat) {
+			return undefined;
+		}
+		const had = this.known.get(id);
+		if (had && had.at === stat.mtimeMs && had.size === stat.size) {
+			return had.state;
+		}
+		const state = await this.load(id);
+		if (state) {
+			this.known.set(id, { at: stat.mtimeMs, size: stat.size, state });
+		}
+		return state;
 	}
 
 	/** Every stored room, newest activity first. */
@@ -64,7 +85,7 @@ export class RoomStore {
 			}
 			throw error;
 		}
-		const rooms = await Promise.all(names.filter(n => n.endsWith('.json')).map(n => this.load(n.slice(0, -5))));
+		const rooms = await Promise.all(names.filter(n => n.endsWith('.json')).map(n => this.listed(n.slice(0, -5))));
 		const last = (r: RoomState) => r.messages.at(-1)?.at ?? '';
 		return rooms.filter((r): r is RoomState => !!r).sort((a, b) => last(b).localeCompare(last(a)));
 	}

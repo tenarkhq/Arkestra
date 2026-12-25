@@ -241,6 +241,9 @@ export class AcpAgent implements Agent {
 			}
 		}
 		try {
+			if (signal.aborted) {
+				return; // stopped while the agent was still starting: nothing was sent yet
+			}
 			const result = await peer.request<{ stopReason: string; usage?: { inputTokens?: number; outputTokens?: number; cachedReadTokens?: number } }>('session/prompt', { sessionId, prompt: [{ type: 'text', text }] });
 			flush();
 			if (result.usage) {

@@ -7,7 +7,7 @@
 
 import { tr } from '../language';
 import { execFile, spawn } from 'node:child_process';
-import { appendFile, mkdir, readFile, stat } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, rmdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import * as path from 'node:path';
 import type { LandResult, TemplateIO, WorkTreeState } from './engine';
@@ -119,6 +119,20 @@ export async function createWorkTrees(repo: string, base: string, roomId: string
 		}
 	}
 	return { dirs, branches };
+}
+
+/**
+ * A deleted room's work trees go from the disk; the branches with their commits stay in the repository.
+ * One with changes nobody committed stays too: git refuses to remove it without force.
+ */
+export async function removeWorkTrees(repo: string, dirs: readonly string[]): Promise<void> {
+	for (const dir of dirs) {
+		if (path.relative(path.join(repo, '.arkestra', 'rooms'), dir).startsWith('..')) {
+			continue;
+		}
+		await git(repo, ['worktree', 'remove', dir]);
+		await rmdir(path.dirname(dir)).catch(() => undefined); // only when both are gone
+	}
 }
 
 /**

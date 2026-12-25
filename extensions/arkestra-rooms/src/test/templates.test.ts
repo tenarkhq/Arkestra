@@ -6,13 +6,14 @@
 import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { AgentRegistry, type Agent, type AgentEvent, type TurnInput } from '../agent';
 import { Room, newRoomState } from '../room';
 import { TemplateEngine, type TemplateIO, type TemplateOutput } from '../templates/engine';
-import { GitTemplateIO, createWorkTrees } from '../templates/gitio';
+import { GitTemplateIO, createWorkTrees, removeWorkTrees } from '../templates/gitio';
 import { TemplateRun } from '../templates/run';
 import { auditFindings, codeSignal, pickFindings, questionOf, terminalLine, verdictOf, type Role } from '../templates/signals';
 import type { TemplateState } from '../templates/types';
@@ -316,6 +317,25 @@ test('a failing agent pauses the room; the user\'s word resumes it', async () =>
 	assert.ok(room.messages.some(m => m.author.id === 'a' && m.text === 'Rendben.'));
 });
 
+test('a turn cut by a stop or a restart is given again by a bare Continue, to that agent only', async () => {
+	const shared = { active: 0, max: 0 };
+	const a = new Scripted('a', 'A', () => 'Rendben.', shared);
+	const b = new Scripted('b', 'B', () => 'x', shared);
+	const registry = new AgentRegistry();
+	registry.register(a);
+	registry.register(b);
+	const room = new Room(newRoomState('t'), registry);
+	const state = base({ members: { A: { id: 'a', name: 'A' }, B: { id: 'b', name: 'B' } }, code: code() });
+	const run = new TemplateRun(room, state, fakeIO(new Set()));
+	run.interrupted(['a'], 'restarted');
+	assert.equal(run.paused, 'restarted');
+	await run.word({ command: 'continue', prompt: '', raw: '', continueText: 'Folytasd.' });
+	await run.settled();
+	assert.equal(run.paused, undefined);
+	assert.equal(room.messages.find(m => m.author.kind === 'agent')?.author.id, 'a');
+	assert.deepEqual(room.messages.filter(m => m.text.includes('Folytasd.')).map(m => m.to), [['a']]);
+});
+
 // ---- git -----------------------------------------------------------------------------------
 
 test('git: work trees on their own branches, commits, a clean merge, a conflict, tests', async () => {
@@ -406,4 +426,22 @@ test('git: landing brings the coordinator\'s branch into the checked-out base, r
 	assert.equal(refOnly.ok && refOnly.how, 'fast-forward');
 	assert.equal(sh(repo, 'rev-parse', 'main'), sh(trees.dirs.A, 'rev-parse', 'HEAD'));
 	assert.equal(sh(repo, 'rev-parse', '--abbrev-ref', 'HEAD'), 'other', 'the user\'s checkout is not switched');
+});
+
+test('a deleted room\'s work trees go, with the commits kept on their branches; one with uncommitted work stays', async () => {
+	const repo = await mkdtemp(path.join(tmpdir(), 'arkestra-trees-'));
+	const git = (dir: string, ...args: string[]) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args]).toString().trim();
+	git(repo, 'init', '-q', '-b', 'main');
+	git(repo, 'commit', '-q', '--allow-empty', '-m', 'first');
+	const { dirs, branches } = await createWorkTrees(repo, 'main', 'room-12345678', { A: 'Claude', B: 'Codex' });
+	git(dirs.A, 'commit', '-q', '--allow-empty', '-m', 'work');
+	await writeFile(path.join(dirs.B, 'draft.txt'), 'not committed');
+	await removeWorkTrees(repo, [dirs.A, dirs.B, repo]);
+	assert.equal(existsSync(dirs.A), false);
+	assert.equal(existsSync(path.join(dirs.B, 'draft.txt')), true);
+	assert.equal(git(repo, 'log', '-1', '--format=%s', branches.A), 'work');
+	await rm(path.join(dirs.B, 'draft.txt'));
+	await removeWorkTrees(repo, [dirs.B]);
+	assert.equal(existsSync(path.dirname(dirs.B)), false);
+	assert.equal(git(repo, 'rev-parse', '--abbrev-ref', 'HEAD'), 'main');
 });

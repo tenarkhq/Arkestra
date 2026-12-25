@@ -23,6 +23,9 @@ ExecStart=/opt/arkestra/editor/node /opt/arkestra/editor/arkestra-engine/arkestr
 # A restart cuts the running turns: the engine is restarted only on an update, when the rooms are quiet.
 Restart=on-failure
 RestartSec=3
+# The engine alone is told to stop: it ends the agents' turns itself and saves what they wrote.
+KillMode=mixed
+TimeoutStopSec=30
 
 [Install]
 WantedBy=multi-user.target

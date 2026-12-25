@@ -3,7 +3,7 @@
  *  turn goes on when its page is closed and every page sees the same rooms (docs/engine.md).
  *--------------------------------------------------------------------------------------------*/
 
-import { roomLanguage, setRoomLanguage } from '../../extensions/arkestra-rooms/src/language';
+import { roomLanguage, setRoomLanguage, tr } from '../../extensions/arkestra-rooms/src/language';
 import { connect, createServer, type Socket } from 'node:net';
 import { mkdirSync, rmSync, chmodSync } from 'node:fs';
 import * as path from 'node:path';
@@ -21,7 +21,7 @@ import { decide, fromAcpToolCall, type PermissionRequest } from '../../extension
 import { homedir } from 'node:os';
 import { readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { TemplateRun, type RunEvent } from '../../extensions/arkestra-rooms/src/templates/run';
-import { GitTemplateIO, localRepo } from '../../extensions/arkestra-rooms/src/templates/gitio';
+import { GitTemplateIO, localRepo, removeWorkTrees } from '../../extensions/arkestra-rooms/src/templates/gitio';
 import { templateState } from '../../extensions/arkestra-rooms/src/templates/open';
 import { LATE_MS, dueSlot, nextRun, type Setup } from '../../extensions/arkestra-rooms/src/templates/schedule';
 import { version } from '../../extensions/arkestra-rooms/package.json';
@@ -55,9 +55,54 @@ const owner = new Map<string, Peer>();
 const broadcast = (notice: { event: string; [key: string]: unknown }) => {
 	if (notice.event === 'turn') {
 		phone.feed(notice.roomId as string, notice.agentId as string, notice.turn as AgentEvent);
+		keepWorking(notice.roomId as string, notice.agentId as string, (notice.turn as { kind: string }).kind);
 	}
 	pages.forEach(p => p.notify(notice));
 };
+/**
+ * Who works where now, kept on disk: what is still in it at the next start was cut by a restart or a crash.
+ */
+const WORKING_FILE = path.join(ROOMS!, '..', 'engine-working.json');
+const atWork = new Map<string, Set<string>>();
+let stopping = false;
+function keepWorking(roomId: string, agentId: string, kind: string): void {
+	if (stopping || (kind !== 'start' && kind !== 'end')) {
+		return;
+	}
+	const agents = atWork.get(roomId) ?? new Set<string>();
+	kind === 'start' ? agents.add(agentId) : agents.delete(agentId);
+	agents.size ? atWork.set(roomId, agents) : atWork.delete(roomId);
+	try {
+		writeFileSync(`${WORKING_FILE}.tmp`, JSON.stringify(Object.fromEntries([...atWork].map(([id, a]) => [id, [...a]]))), { mode: 0o600 });
+		renameSync(`${WORKING_FILE}.tmp`, WORKING_FILE);
+	} catch (e) {
+		console.error(`arkestra-engine: keeping who works: ${(e as Error).message}`);
+	}
+}
+/** The rooms the last run left in the middle of a turn say so; a template room waits for Continue. */
+async function tellInterrupted(): Promise<void> {
+	let left: Record<string, string[]> = {};
+	try {
+		left = JSON.parse(readFileSync(WORKING_FILE, 'utf8')) as Record<string, string[]>;
+	} catch {
+		return; // none kept yet
+	}
+	rmSync(WORKING_FILE, { force: true });
+	for (const [id, agentIds] of Object.entries(left)) {
+		const room = await roomOf(id).catch(() => undefined);
+		if (!room) {
+			continue;
+		}
+		const names = agentIds.map(a => registry.get(a)?.name ?? a).join(', ');
+		const reason = tr('az Arkestra újraindult', 'Arkestra restarted');
+		if (room.state.template && !room.state.template.ended) {
+			(await runOf(id, undefined)).interrupted(agentIds, reason);
+		}
+		room.post(tr(`Az Arkestra újraindult, közben ${names} munkája félbeszakadt. Írj, ha folytassa.`, `Arkestra restarted and cut the work of ${names}. Write to let it go on.`));
+		// The gate connects again within a few seconds.
+		setTimeout(() => broadcast({ event: 'attention', roomId: id, kind: 'error', text: `${names}: ${reason}` }), 10_000).unref();
+	}
+}
 /** A room's own folder: what the user attached, a template's documents. */
 const roomFolder = (id: string) => path.join(ROOMS!, '..', 'room-files', path.basename(id));
 /** The folder on this machine a thread belongs to. */
@@ -214,7 +259,7 @@ function build(s: AgentSpec): Agent {
 		case 'claude':
 			return new ClaudeCodeAgent({
 				command: s.command || 'claude', model: s.model, permissionMode: s.permissionMode || 'acceptEdits', cwd: () => s.machine ? undefined : s.cwd,
-				permissionRules: () => rules, apiKey: async () => s.auth === 'apiKey' || (!s.machine && s.auth !== 'subscription') ? s.apiKey : undefined,
+				permissionRules: () => rules, askPermission: (request, signal) => askPage(signal, s.name ?? 'Claude', machineId, request), apiKey: async () => s.auth === 'apiKey' || (!s.machine && s.auth !== 'subscription') ? s.apiKey : undefined,
 				...(spawn ? { spawn, identity } : {}),
 			});
 		case 'codex':
@@ -510,16 +555,29 @@ function hide(keys: readonly string[]): void {
 
 /** Rooms deleted since the start: a page that still holds one must not bring it back by saving it. */
 const deleted = new Set<string>();
+const runBusy = (run: TemplateRun | undefined) => !!run?.busy;
+/** Waits until `done` says so, at most this long. */
+async function quiet(done: () => boolean, ms: number): Promise<void> {
+	for (const until = Date.now() + ms; !done() && Date.now() < until;) {
+		await new Promise(r => setTimeout(r, 50));
+	}
+}
 async function deleteRoom(id: string): Promise<void> {
 	const state = rooms.get(id)?.state ?? await store.load(id);
 	deleted.add(id);
 	running.get(id)?.abort();
-	runs.get(id)?.pause('deleted');
+	const run = runs.get(id);
+	run?.pause('deleted');
 	runs.delete(id);
 	rooms.delete(id);
 	phone.forget(id);
 	await saving.get(id);
 	await store.remove(id);
+	const code = state?.template?.code;
+	if (code) {
+		// Its agents have stopped by now, or do so within seconds.
+		void quiet(() => !runBusy(run), 10_000).then(() => removeWorkTrees(code.repo, Object.values(code.dirs)));
+	}
 	// The CLI sessions it continued go from the list with it; otherwise they would come back as rows of their own.
 	hide(Object.entries(state?.adopted ?? {}).map(([agentId, a]) => hiddenKey(agentId, a.session)));
 	broadcast({ event: 'removed', roomId: id });
@@ -596,14 +654,14 @@ async function turn<T>(roomId: string, peer: Peer | undefined, run: (room: Room,
 
 /** The fields a page may change itself; the messages are the engine's (they change through post, say, ...). */
 function update(room: Room, from: RoomState): void {
-	const { messages: _m, id: _i, roster: _r, ...rest } = from;
+	const { messages: _m, id: _i, roster: _r, sessions: _s, ...rest } = from;
 	// A template's state is the engine's once it has one: its run holds that object and changes it.
 	const owned = !!room.state.template;
 	if (owned) {
 		delete (rest as Partial<RoomState>).template;
 	}
 	for (const key of Object.keys(room.state) as (keyof RoomState)[]) {
-		if (key !== 'messages' && key !== 'id' && key !== 'roster' && !(owned && key === 'template') && !(key in rest)) {
+		if (key !== 'messages' && key !== 'id' && key !== 'roster' && key !== 'sessions' && !(owned && key === 'template') && !(key in rest)) {
 			delete (room.state as any)[key];
 		}
 	}
@@ -624,7 +682,7 @@ async function handle(peer: Peer, method: string, p: any): Promise<unknown> {
 			if (working()) {
 				return false;
 			}
-			setTimeout(stop, 50);
+			setTimeout(() => void stop(), 50);
 			return true;
 		}
 		case 'peer.observe': observers.add(peer); return true;
@@ -741,7 +799,19 @@ for (const [name, label] of [['claude', 'Claude'], ['codex', 'Codex']] as const)
 		configure(name, [{ id: name, type: name, name: label, auth: 'subscription', cwd: homedir() }], false);
 	}
 }
-const stop = () => { for (const a of running.values()) { a.abort(); } for (const r of runs.values()) { r.pause('the engine stopped'); } server.close(); process.exit(0); };
+/** The running turns break off, what they wrote so far is saved, then the engine goes. */
+async function stop(): Promise<void> {
+	if (stopping) {
+		return;
+	}
+	stopping = true;
+	for (const a of running.values()) { a.abort(); }
+	for (const r of runs.values()) { if (r.busy) { r.pause('the engine stopped'); } }
+	await quiet(() => !running.size && ![...runs.values()].some(runBusy), 8_000);
+	await Promise.all([...saving.values()]);
+	server.close();
+	process.exit(0);
+}
 const working = () => running.size > 0 || [...runs.values()].some(r => r.busy) || questions.size > 0;
 // Started by a plugin (plugin/src/engine.ts) it goes when nobody needs it: no page, no turn, nothing scheduled.
 const IDLE_MS = Number(process.env.ARKESTRA_ENGINE_IDLE_MS) || 0;
@@ -751,9 +821,10 @@ if (IDLE_MS) {
 		if (pages.size || working() || setups.some(s => s.schedule && nextRun(s.schedule, Date.now()) !== null)) {
 			since = Date.now();
 		} else if (Date.now() - since > IDLE_MS) {
-			stop();
+			void stop();
 		}
 	}, Math.min(IDLE_MS, 15_000)).unref();
 }
-process.on('SIGTERM', stop);
-process.on('SIGINT', stop);
+void tellInterrupted();
+process.on('SIGTERM', () => void stop());
+process.on('SIGINT', () => void stop());

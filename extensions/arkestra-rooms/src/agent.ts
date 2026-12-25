@@ -122,6 +122,10 @@ export interface Agent {
 	 * only the messages not in `seen`. Does nothing while the room already has a session here.
 	 */
 	adoptSession?(roomId: string, session: { readonly id: string; readonly cwd?: string }, seen: readonly string[]): void;
+	/** The session this room's turns go on in, the messages and the shared rules' version it has; none yet: undefined. */
+	sessionOf?(roomId: string): { readonly id: string; readonly seen: ReadonlySet<string>; readonly shared?: string } | undefined;
+	/** Takes that session up again after a restart, with the messages it has; one that is gone is started anew. */
+	resumeSession?(roomId: string, session: { readonly id: string; readonly shared?: string }, seen: readonly string[]): void;
 	/**
 	 * Follows one of those sessions live (it goes on in a terminal or the vendor's app): the
 	 * entries appended (or an answer grown) after `cursor`, each with its id, and the cursor to

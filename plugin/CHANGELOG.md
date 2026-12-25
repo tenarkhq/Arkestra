@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.6
+
+- Claude asks before a command its permission mode does not cover, instead of being refused silently.
+- Claude also joins threads longer than 128 KB.
+- A restart keeps what an agent wrote so far, says who was cut, and goes on in the same session.
+- A stop pressed while an agent is starting is no longer lost.
+
 ## 0.9.5
 
 - The most rounds the agents may go on among themselves is set per thread, in its details.

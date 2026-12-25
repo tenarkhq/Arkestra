@@ -178,17 +178,18 @@ async function loadOrCreateSecret(file) {
   return secret;
 }
 
-// The open connections of each session, closed the moment its session ends (logout, expiry, an account change).
+// The open answers and WebSockets of each session, closed the moment its session ends (logout, expiry, an account
+// change). Answers, not their connections: the proxy in front sends many sessions' requests over one of those.
 const live = new Map();
 onSessionEnd(({ id }) => {
-  for (const socket of live.get(id) ?? []) socket.destroy();
+  for (const open of live.get(id) ?? []) open.destroy();
   live.delete(id);
 });
-function track(token, socket) {
+function track(token, open) {
   const id = sessionId(token);
   if (!live.has(id)) live.set(id, new Set());
-  live.get(id).add(socket);
-  socket.once("close", () => live.get(id)?.delete(socket));
+  live.get(id).add(open);
+  open.once("close", () => live.get(id)?.delete(open));
 }
 
 function cookieValue(req, name) {
@@ -273,7 +274,7 @@ async function gateRoute(req, res, url, token, session) {
     if (!session) return send(res, 401, { error: "login required" }), true;
     res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store", "X-Accel-Buffering": "no" });
     res.write("retry: 3000\n\n");
-    track(token, req.socket);
+    track(token, res);
     listeners.add(res);
     res.on("close", () => listeners.delete(res));
     return true;
@@ -328,7 +329,7 @@ async function gateRoute(req, res, url, token, session) {
   if (route === "/push/subscribe") {
     const body = await readJson(req);
     try {
-      return send(res, 200, { device: await push.subscribe({ endpoint: body.endpoint, label: body.label, kinds: body.kinds }) }), true;
+      return send(res, 200, { device: await push.subscribe({ endpoint: body.endpoint, label: body.label, kinds: body.kinds, keys: body.keys }) }), true;
     } catch (err) {
       return send(res, err.status ?? 500, { error: err.message }), true;
     }
@@ -383,7 +384,7 @@ const server = createServer(async (req, res) => {
       res.writeHead(302, { Location: `${BASE}/m/`, "Cache-Control": "no-store" });
       return res.end();
     }
-    if (session) track(token, req.socket);
+    if (session) track(token, res);
     const upstream = request({ socketPath: SOCKET, method: req.method, path: req.url, headers: req.headers }, (answer) => {
       res.writeHead(answer.statusCode ?? 502, answer.headers);
       answer.pipe(res);

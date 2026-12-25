@@ -416,6 +416,19 @@ export class CodexAgent implements Agent {
 		}
 	}
 
+	/** This room's thread, for the room to keep: the engine may restart between two turns. */
+	sessionOf(roomId: string): { readonly id: string; readonly seen: ReadonlySet<string>; readonly shared?: string } | undefined {
+		const t = this.threads.get(roomId);
+		return t?.threadId ? { id: t.threadId, seen: t.seen, ...(t.sharedVersion !== undefined ? { shared: t.sharedVersion } : {}) } : undefined;
+	}
+
+	/** The thread the room kept, after a restart; one that is gone is started anew. */
+	resumeSession(roomId: string, session: { readonly id: string; readonly shared?: string }, seen: readonly string[]): void {
+		if (!this.threads.has(roomId)) {
+			this.threads.set(roomId, { threadId: session.id, seen: new Set(seen), ...(session.shared !== undefined ? { sharedVersion: session.shared } : {}) });
+		}
+	}
+
 	/** Follows a thread's rollout file live (AR39): here through the file system, on an SSH machine through `tail -F`. */
 	watchSession(sessionId: string, onEntries: (entries: readonly SessionEntry[], cursor: string, meta?: SessionMeta, lines?: readonly string[]) => void, cursor?: string): { dispose(): void } {
 		checkThreadId(sessionId);

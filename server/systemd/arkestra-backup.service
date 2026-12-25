@@ -1,0 +1,6 @@
+[Unit]
+Description=Arkestra backup (rooms, settings, login) into /var/backups/arkestra
+
+[Service]
+Type=oneshot
+ExecStart=/opt/arkestra/backup.sh

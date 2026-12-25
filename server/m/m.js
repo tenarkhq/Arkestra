@@ -286,6 +286,15 @@ function newView() {
 const SW = "../login/push-sw.js";
 const fromB64u = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (s.length % 4)) % 4)), (c) => c.charCodeAt(0));
 const registration = () => navigator.serviceWorker.register(SW);
+const deviceLabel = () => /iPhone|iPad|iPod/.test(navigator.userAgent) ? "iPhone" : /Android/.test(navigator.userAgent) ? "Android" : navigator.platform || "browser";
+// A device that already gets notices gives its keys again: the notice then travels in the push, and shows without a login too.
+async function renewPush() {
+  if (!("serviceWorker" in navigator && "PushManager" in window)) return;
+  const sub = await (await registration()).pushManager.getSubscription();
+  if (!sub) return;
+  const { device } = await (await fetch(`${API}/push/device?endpoint=${encodeURIComponent(sub.endpoint)}`)).json();
+  if (device && !device.keys) await post("/push/subscribe", { endpoint: sub.endpoint, label: device.label, keys: sub.toJSON().keys });
+}
 async function noticesView() {
   view = { room: null, refresh() { } };
   const pad = h("div", { class: "pad" });
@@ -302,8 +311,7 @@ async function noticesView() {
       }
     } catch { /* drawn as off */ }
   }
-  const label = () => ios ? "iPhone" : /Android/.test(navigator.userAgent) ? "Android" : navigator.platform || "browser";
-  const save = () => post("/push/subscribe", { endpoint: sub.endpoint, label: label(), kinds });
+  const save = () => post("/push/subscribe", { endpoint: sub.endpoint, label: deviceLabel(), kinds, keys: sub.toJSON().keys });
   async function toggle() {
     try {
       if (sub) { await post("/push/unsubscribe", { endpoint: sub.endpoint }); await sub.unsubscribe(); sub = null; }
@@ -343,4 +351,4 @@ function listen() {
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { listen(); view.refresh(); } else source?.close(); });
 navigator.serviceWorker?.addEventListener("message", (e) => { if (e.data?.type === "open-room") go(`#t=${encodeURIComponent(e.data.room)}`); });
 window.addEventListener("hashchange", route);
-fetch(`${API}/state`).then((r) => r.json()).then((s) => { if (s.lang === "hu") { T = HU; LANG = "hu"; document.documentElement.lang = "hu"; } }).catch(() => { }).then(() => { listen(); route(); });
+fetch(`${API}/state`).then((r) => r.json()).then((s) => { if (s.lang === "hu") { T = HU; LANG = "hu"; document.documentElement.lang = "hu"; } }).catch(() => { }).then(() => { listen(); route(); renewPush().catch(() => { }); });

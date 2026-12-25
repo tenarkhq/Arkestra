@@ -113,8 +113,10 @@ rm -rf ${HOME_DIR}/.arkestra-server/data/CachedProfilesData
 rm -rf ${OPT}/gate; mv ${OPT}/gate.new ${OPT}/gate
 install -m 644 "${ROOT}"/server/systemd/arkestra-engine.service "${ROOT}"/server/systemd/arkestra-editor.service \
   "${ROOT}"/server/systemd/arkestra.service /etc/systemd/system/
+install -m 755 "${ROOT}/server/backup.sh" ${OPT}/backup.sh
+install -m 644 "${ROOT}"/server/systemd/arkestra-backup.service "${ROOT}"/server/systemd/arkestra-backup.timer /etc/systemd/system/
 systemctl daemon-reload
-systemctl enable --now arkestra-engine.service arkestra-editor.service arkestra.service > /dev/null
+systemctl enable --now arkestra-engine.service arkestra-editor.service arkestra.service arkestra-backup.timer > /dev/null
 
 # 7. The login, once.
 if [[ ! -f ${AUTH_FILE} ]]; then
