@@ -14,7 +14,10 @@ const HU = {
   thisPhone: "Ezen a készüléken", evenClosed: "Akkor is szól, ha az Arkestra nincs nyitva.", when: "Mikor szóljon?", kWait: "Egy szál rád vár (döntés, engedély)", kDone: "Egy szoba végzett", kError: "Hiba miatt megállt",
   ios: "iPhone-on az értesítés csak a főképernyőre tett Arkestrából működik (Megosztás → Főképernyőhöz adás). A beállítás eszközönként külön van.", perDevice: "A beállítás eszközönként külön van.", denied: "Az értesítés le van tiltva ezen a készüléken; a böngésző beállításaiban engedélyezheted.", noPush: "Ez a böngésző itt nem tud értesítést fogadni.",
   savedSetups: "Mentett sablonok", repoHint: "GitHub-link vagy mappa", goSetup: "Indítás: {0}", manual: "kézi indítás", del: "Szál törlése", delSure: "Biztosan törlöd? Az üzenetei nem hozhatók vissza.", delYes: "Törlöm", delNo: "Mégse",
-  agents: "Ügynökök", context: "kontextus {0}%", offline: "Nincs kapcsolat a szerverrel.", busy: "Még fut egy kör ebben a szálban.", yesterday: "tegnap", now: "most", more: "A régebbi üzeneteket a gépen látod.",
+  agents: "Ügynökök", context: "kontextus {0}%", offline: "Nincs kapcsolat a szerverrel.", busy: "Még fut egy kör ebben a szálban.", yesterday: "tegnap", now: "most",
+  older2: "Régebbi üzenetek", later: "a következő válasz előtt olvassák", name: "A szál neve", pin: "Kitűzés", pinnedOn: "Kitűzve", archive: "Archiválás", archivedOn: "Archiválva", limitAt: "{0} keret", hours: "{0} órás", week: "heti", inviteAgent: "Ügynök meghívása", inviteNone: "Nincs más ügynök, akit meghívhatnál.", invite: "Meghívom",
+  modelOf: "{0} modellje", effortOf: "{0} gondolkodási szintje", ownModel: "Alapmodell", effort: "Szint: {0}", effortDefault: "alap", low: "alacsony", medium: "közepes", high: "magas", xhigh: "extra magas", max: "max", minimal: "minimális", ultracode: "ultracode",
+  quotaStop: "Megállás keretnél", quotaAny: "bármelyik ügynöké éri el", quotaOff: "kikapcsolva", quotaLess: "Kisebb keret", quotaMore: "Nagyobb keret", goOn: "Folytatás mégis", resets: "Újraindul: {0}", workCap: "Munka", files: "Módosított fájlok", noFiles: "Nincs módosított fájl.", fresh: "új", diffCut: "A különbség túl hosszú, az eleje látszik.", appFailed: "Itt megtörtént, a Claude appban nem: {0}",
 };
 const EN = {
   search: "Search", searchHint: "Search the threads", notices: "Notifications", byAgent: "By agent", sections: "My sections", pinned: "Pinned", rooms: "Rooms", other: "Other",
@@ -27,7 +30,10 @@ const EN = {
   thisPhone: "On this device", evenClosed: "Also when Arkestra is not open.", when: "When?", kWait: "A thread waits for you (a decision, a permission)", kDone: "A room is done", kError: "Stopped on an error",
   ios: "On an iPhone notifications work only from Arkestra on the home screen (Share → Add to Home Screen). Each device has its own setting.", perDevice: "Each device has its own setting.", denied: "Notifications are blocked on this device; allow them in the browser's settings.", noPush: "This browser cannot receive notifications here.",
   savedSetups: "Saved templates", repoHint: "GitHub link or folder", goSetup: "Start: {0}", manual: "started by hand", del: "Delete the thread", delSure: "Delete it for good? Its messages cannot be brought back.", delYes: "Delete", delNo: "Keep",
-  agents: "Agents", context: "context {0}%", offline: "No connection to the server.", busy: "A turn is still running in this thread.", yesterday: "yesterday", now: "now", more: "Older messages are on the computer.",
+  agents: "Agents", context: "context {0}%", offline: "No connection to the server.", busy: "A turn is still running in this thread.", yesterday: "yesterday", now: "now",
+  older2: "Older messages", later: "read before the next answer", name: "The thread's name", pin: "Pin", pinnedOn: "Pinned", archive: "Archive", archivedOn: "Archived", limitAt: "{0} limit", hours: "{0}-hour", week: "weekly", inviteAgent: "Invite an agent", inviteNone: "There is no other agent to invite.", invite: "Invite",
+  modelOf: "{0}'s model", effortOf: "{0}'s effort", ownModel: "Default model", effort: "Effort: {0}", effortDefault: "default", low: "low", medium: "medium", high: "high", xhigh: "extra high", max: "max", minimal: "minimal", ultracode: "ultracode",
+  quotaStop: "Stop at quota", quotaAny: "when any agent's limit gets there", quotaOff: "off", quotaLess: "Lower share", quotaMore: "Higher share", goOn: "Go on anyway", resets: "Starts again: {0}", workCap: "Work", files: "Changed files", noFiles: "No changed files.", fresh: "new", diffCut: "The difference is too long; its beginning is shown.", appFailed: "Done here, but not in the Claude app: {0}",
 };
 let T = EN, LANG = "en";
 const t = (key, v) => String(T[key] ?? key).replace("{0}", v ?? "");
@@ -137,19 +143,22 @@ const readFile = (file) => new Promise((resolve, reject) => { const r = new File
 function composer({ key, placeholder, rows = 1, attach = true, submit }) {
   const draft = drafts.get(key) ?? { text: "", files: [] }; drafts.set(key, draft);
   const files = h("div", { class: "files" });
-  const area = h("textarea", { rows, placeholder, "aria-label": placeholder, enterkeyhint: "enter", oninput: () => { draft.text = area.value; grow(); } });
+  const area = h("textarea", { rows, placeholder, "aria-label": placeholder, enterkeyhint: "enter", oninput: () => { draft.text = area.value; grow(); face(); } });
   area.value = draft.text;
   const grow = () => { area.style.height = "auto"; area.style.height = `${area.scrollHeight + 2}px`; };
   const picker = h("input", { type: "file", multiple: true, hidden: true, onchange: () => {
     for (const f of picker.files) if (f.size > 25 * 1024 * 1024) toast(t("tooBig", f.name)); else draft.files.push(f);
     picker.value = ""; drawFiles();
   } });
-  const drawFiles = () => files.replaceChildren(...draft.files.map((f) => h("button", { class: "file", type: "button", "aria-label": t("remove", f.name), onclick: () => { draft.files = draft.files.filter((x) => x !== f); drawFiles(); } }, `${f.name} ✕`)));
+  const drawFiles = () => { files.replaceChildren(...draft.files.map((f) => h("button", { class: "file", type: "button", "aria-label": t("remove", f.name), onclick: () => { draft.files = draft.files.filter((x) => x !== f); drawFiles(); } }, `${f.name} ✕`))); face(); };
   const button = h("button", { class: "go", type: "submit", "aria-label": t("send") }, icon("up"));
+  // While the agents work the empty box stops them; with something in it, it sends.
   let stopping = null;
+  const stops = () => Boolean(stopping) && !area.value.trim() && !draft.files.length;
+  const face = () => { const s = stops(); button.className = s ? "go stop" : "go"; button.setAttribute("aria-label", t(s ? "stop" : "send")); button.replaceChildren(icon(s ? "stop" : "up")); };
   const form = h("form", { onsubmit: async (e) => {
     e.preventDefault();
-    if (stopping) return stopping();
+    if (stops()) return stopping();
     button.disabled = true;
     try {
       const sent = await submit(area.value, await Promise.all(draft.files.map(async (f) => ({ name: f.name, mime: f.type, data: await readFile(f) }))));
@@ -160,8 +169,8 @@ function composer({ key, placeholder, rows = 1, attach = true, submit }) {
   drawFiles(); requestAnimationFrame(grow);
   return {
     el: h("div", { class: "write" }, files, form), area,
-    /** While a turn runs the button stops it. */
-    stop(fn) { stopping = fn; button.className = fn ? "go stop" : "go"; button.setAttribute("aria-label", t(fn ? "stop" : "send")); button.replaceChildren(icon(fn ? "stop" : "up")); },
+    /** What stops the running turns; null when nobody works. */
+    stop(fn) { stopping = fn; face(); },
   };
 }
 
@@ -169,11 +178,54 @@ function composer({ key, placeholder, rows = 1, attach = true, submit }) {
 function threadView(id) {
   const main = h("main", {}), talk = h("div", { class: "talk", "aria-live": "off" }); main.append(talk);
   const title = h("b", {}), sub = h("span", {});
-  let data = null, details = false, drawn = "", sure = false;
+  // `page`: the conversation, the thread's details, or the files it changed. `info`: what only the details show.
+  let data = null, page = "talk", drawn = "", sure = false, info = null, infoAt = 0, guests = null, count = 60, files = null, shown = null;
+  const show = (p) => { page = p; sure = false; guests = null; drawn = ""; draw(p === "talk"); if (p !== "talk") main.scrollTop = 0; };
+  async function loadInfo() { infoAt = Date.now(); const d = await act("phone.details", { id }); if (d && view === me) { info = d; draw(); } }
   const box = composer({ key: id, placeholder: t("write"), submit: async (text, files) => { if (!text.trim() && !files.length) return false; await call("phone.say", { id, text, files }); await load(true); return true; } });
-  app.replaceChildren(h("header", { class: "line" }, ib("back", t("back"), () => go("#")), h("div", { class: "head" }, title, sub), ib("info", t("details"), () => { details = !details; sure = false; drawn = ""; draw(true); })), main, box.el);
+  app.replaceChildren(h("header", { class: "line" }, ib("back", t("back"), () => (page === "files" ? show("details") : page === "details" ? show("talk") : go("#"))), h("div", { class: "head" }, title, sub), ib("info", t("details"), () => { show(page === "talk" ? "details" : "talk"); if (page === "details") loadInfo(); })), main, box.el);
   const steps = (list, running) => h("div", { class: "steps" }, list.map((s, i) => h("div", { class: "s" }, h("span", { class: `dot ${running && i === list.length - 1 ? "run" : "done"}` }), h("span", {}, s))));
   const rounds = (up) => act("phone.rounds", { id, up }).then(() => load());
+  const quota = (up) => act("phone.quota", { id, up }).then(loadInfo);
+  const change = async (method, params) => { const d = await act(method, { id, ...params }); if (d?.failed) toast(t("appFailed", d.failed)); await loadInfo(); await load(); };
+  const stepper = (value, off, less, more, atEnd, step) => h("div", { class: "step" }, h("button", { type: "button", "aria-label": less, disabled: !value, onclick: () => step(false) }, "−"), h("output", { class: value ? "" : "no" }, value || off), h("button", { type: "button", "aria-label": more, disabled: atEnd, onclick: () => step(true) }, "+"));
+  const setting = (name, small, control) => h("div", { class: "rk" }, h("div", {}, h("b", {}, name), h("small", {}, small)), control);
+  const limitName = (label) => { const hours = /^(\d+)h$/.exec(label)?.[1]; return hours ? t("hours", hours) : label.replace(/^week\b/, t("week")).replace(" · ", " "); };
+  function agentCard(a) {
+    const x = info?.agents.find((i) => i.id === a.id), kind = a.id.split("@")[0];
+    const picks = (key, label, items) => h("select", { "aria-label": label, onchange: (e) => { const v = e.target.value; e.target.blur(); change("phone.choose", { agentId: a.id, model: x.model, effort: x.effort, [key]: v }); } }, items.map(([value, text]) => h("option", { value, selected: x[key] === value }, text)));
+    return h("div", { class: "ag" },
+      h("div", { class: "top" }, h("i", { class: kind }, kind === "codex" ? "X" : a.name.slice(0, 1).toUpperCase()), h("span", {}, h("b", {}, a.name), h("small", {}, [t(a.turn), a.context === undefined ? null : t("context", a.context), x?.limit ? `${t("limitAt", limitName(x.limit.label))} ${x.limit.percent}%` : null].filter(Boolean).join(" · ")))),
+      x?.models ? h("div", { class: "two" }, picks("model", t("modelOf", a.name), [["", x.own ?? t("ownModel")], ...x.models.map((m) => [m.id, m.label])]),
+        x.efforts.length ? picks("effort", t("effortOf", a.name), [["", t("effort", t("effortDefault"))], ...x.efforts.map((e) => [e, t("effort", t(e))])]) : null) : null,
+      a.error ? h("p", { class: "note" }, a.error) : null, a.todos ? steps(a.todos.map((x) => `${x.status === "completed" ? "✓ " : ""}${x.text}`)) : null);
+  }
+  function detailsPage() {
+    const name = h("input", { value: data.title, "aria-label": t("name"), enterkeyhint: "done", maxlength: 200, onkeydown: (e) => { if (e.key === "Enter") name.blur(); }, onblur: () => { const title = name.value.trim(); if (title && title !== data.title) change("phone.rename", { title }); else { drawn = ""; draw(); } } });
+    const flag = (key, on, off) => h("button", { class: "bt" + (info?.[key] ? " on" : ""), type: "button", "aria-pressed": Boolean(info?.[key]), disabled: !info, onclick: () => change("phone.flag", { [key]: !info[key] }) }, t(info?.[key] ? on : off));
+    const ask = async () => { guests = await act("phone.invite", { id }) || null; drawn = ""; draw(); };
+    return [h("div", { class: "nm" }, name), h("div", { class: "bs" }, flag("pinned", "pinnedOn", "pin"), flag("archived", "archivedOn", "archive")),
+      h("div", { class: "cap" }, t("agents")), ...data.agents.map(agentCard),
+      !info?.canInvite ? null : !guests ? h("button", { class: "add", type: "button", onclick: (e) => { e.currentTarget.disabled = true; ask(); } }, t("inviteAgent"))
+        : guests.length ? guests.map((g) => h("button", { class: "agent", type: "button", disabled: !g.ready, onclick: async (e) => { e.currentTarget.disabled = true; guests = null; await change("phone.invite", { agentId: g.id }); } }, h("i", { class: g.id.split("@")[0] }, g.id.startsWith("codex") ? "X" : g.name.slice(0, 1).toUpperCase()), h("span", {}, h("b", {}, g.name), h("small", {}, g.ready ? t("invite") : g.reason ?? "")))) : h("p", { class: "note" }, t("inviteNone")),
+      h("div", { class: "cap" }, t("talk")),
+      data.rounds === undefined ? null : setting(t("maxRounds"), t("oneRound"), stepper(data.rounds ? t(data.rounds === 1 ? "round" : "rounds", data.rounds) : "", t("noLimit"), t("fewer"), t("moreRounds"), data.roundsFull, rounds)),
+      info ? setting(t("quotaStop"), t("quotaAny"), stepper(info.quotaStop ? `${info.quotaStop}%` : "", t("quotaOff"), t("quotaLess"), t("quotaMore"), info.quotaFull, quota)) : null,
+      info ? h("div", { class: "cap" }, t("workCap")) : null,
+      info ? h("button", { class: "go2", type: "button", onclick: async () => { files = shown = null; show("files"); files = await act("phone.changes", { id }) || []; drawn = ""; draw(); } }, h("b", {}, t("files")), h("span", {}, `${info.changes} ›`)) : null,
+      sure ? h("div", { class: "ask" }, h("b", {}, t("delSure")), h("div", { class: "bs" }, h("button", { class: "bt danger", type: "button", onclick: async () => { if (await act("phone.delete", { id })) go("#"); } }, t("delYes")), h("button", { class: "bt", type: "button", onclick: () => { sure = false; drawn = ""; draw(); } }, t("delNo"))))
+        : h("button", { class: "bt danger", type: "button", onclick: () => { sure = true; drawn = ""; draw(); } }, t("del"))];
+  }
+  function filesPage() {
+    if (!files) return [];
+    if (!files.length) return [h("p", { class: "empty" }, t("noFiles"))];
+    const several = new Set(files.map((f) => f.tree)).size > 1;
+    const open = async (f) => { if (shown?.file === f) { shown = null; } else { const d = await act("phone.diff", { id, tree: f.tree, path: f.path }); if (d) shown = { file: f, ...d }; } drawn = ""; draw(); };
+    const lines = (d) => [h("div", { class: "df" }, d.text.replace(/\n$/, "").split("\n").map((l) => h("div", { class: l.startsWith("@@") ? "h" : l[0] === "+" ? "a" : l[0] === "-" ? "d" : "" }, l || " "))), d.cut ? h("p", { class: "note" }, t("diffCut")) : null];
+    return files.map((f, i) => [several && files[i - 1]?.tree !== f.tree ? h("div", { class: "cap" }, f.name) : null,
+      h("button", { class: "fl", type: "button", "aria-expanded": shown?.file === f, onclick: () => open(f) }, h("span", {}, f.path), f.fresh ? h("span", { class: "pl" }, t("fresh")) : f.added === undefined ? null : h("span", {}, h("span", { class: "pl" }, `+${f.added}`), " ", h("span", { class: "mi" }, `−${f.removed}`))),
+      shown?.file === f ? lines(shown) : null]);
+  }
   const word = (command) => act("phone.say", { id, text: "", command }).then(() => load());
   function message(m) {
     if (m.kind === "user") return h("div", { class: "me" }, m.text);
@@ -182,47 +234,52 @@ function threadView(id) {
   function draw(jump) {
     if (!data) return;
     title.textContent = data.title;
-    const state = data.questions.length || data.waiting.length || data.template?.planWaiting ? "wait" : data.busy ? "run" : "";
-    sub.className = state;
-    sub.textContent = `${data.agents.map((a) => a.name).join(" + ")}${state ? ` · ${t(state)}` : ""}`;
+    const state = data.questions.length || data.waiting.length || data.template?.planWaiting || data.held ? "wait" : data.busy ? "run" : "";
+    if (page === "files") { title.textContent = t("files"); sub.className = ""; sub.textContent = data.title; }
+    else { sub.className = state; sub.textContent = `${data.agents.map((a) => a.name).join(" + ")}${state ? ` · ${t(state)}` : ""}`; }
     box.area.placeholder = data.agents.length === 1 ? t("writeTo", data.agents[0].name) : t("write");
-    box.stop(data.busy && !data.template ? () => act("phone.stop", { id }) : data.busy && !box.area.value ? () => act("phone.stop", { id }) : null);
-    const next = JSON.stringify([data, details]);
+    box.el.hidden = page === "files";
+    box.stop(data.busy ? () => act("phone.stop", { id }) : null);
+    // Someone types a name or has a list of models open: the page waits.
+    if (page === "details" && drawn && talk.contains(document.activeElement) && document.activeElement.matches("input, select")) return;
+    const next = JSON.stringify([data, page, info, files, shown]);
     if (next === drawn) return;
     drawn = next;
     const bottom = jump || main.scrollHeight - main.scrollTop - main.clientHeight < 90;
     const open = new Set([...talk.querySelectorAll("details[open]")].map((d) => d.dataset.k));
-    if (details) {
-      talk.replaceChildren(h("div", { class: "cap" }, t("agents")), ...data.agents.map((a) => h("div", {}, h("div", { class: "kv" }, a.name, h("span", {}, [t(a.turn), a.context === undefined ? null : t("context", a.context)].filter(Boolean).join(" · "))), a.error ? h("p", { class: "note" }, a.error) : null, a.todos ? steps(a.todos.map((x) => `${x.status === "completed" ? "✓ " : ""}${x.text}`)) : null)),
-        ...(data.rounds === undefined ? [] : [h("div", { class: "cap" }, t("talk")), h("div", { class: "rk" }, h("div", {}, h("b", {}, t("maxRounds")), h("small", {}, t("oneRound"))),
-          h("div", { class: "step" }, h("button", { type: "button", "aria-label": t("fewer"), disabled: !data.rounds, onclick: () => rounds(false) }, "−"), h("output", { class: data.rounds ? "" : "no" }, data.rounds ? t(data.rounds === 1 ? "round" : "rounds", data.rounds) : t("noLimit")), h("button", { type: "button", "aria-label": t("moreRounds"), disabled: data.roundsFull, onclick: () => rounds(true) }, "+")))]),
-        sure ? h("div", { class: "ask" }, h("b", {}, t("delSure")), h("div", { class: "bs" }, h("button", { class: "bt danger", type: "button", onclick: async () => { if (await act("phone.delete", { id })) go("#"); } }, t("delYes")), h("button", { class: "bt", type: "button", onclick: () => { sure = false; drawn = ""; draw(); } }, t("delNo"))))
-          : h("button", { class: "bt danger", type: "button", onclick: () => { sure = true; drawn = ""; draw(); } }, t("del")));
-      main.scrollTop = 0;
+    if (page !== "talk") {
+      const top = main.scrollTop;
+      talk.replaceChildren(...(page === "files" ? filesPage() : detailsPage()).flat(Infinity).filter(Boolean));
+      main.scrollTop = top;
       return;
     }
-    const out = [data.more ? h("p", { class: "note" }, t("more")) : null];
-    for (let i = 0; i < data.messages.length; i++) {
-      if (data.messages[i].kind !== "system") { out.push(message(data.messages[i])); continue; }
+    const out = [data.more ? h("button", { class: "more", type: "button", onclick: async () => { const from = main.scrollHeight - main.scrollTop; count += 60; await load(); main.scrollTop = main.scrollHeight - from; } }, t("older2")) : null];
+    // What was typed while they work stands after the running turn: the next answer reads it.
+    const later = data.messages.filter((m) => m.later), told = data.messages.filter((m) => !m.later);
+    for (let i = 0; i < told.length; i++) {
+      if (told[i].kind !== "system") { out.push(message(told[i])); continue; }
       const run = [];
-      while (data.messages[i]?.kind === "system") run.push(data.messages[i++]);
+      while (told[i]?.kind === "system") run.push(told[i++]);
       i--;
       if (run.length === 1 && !run[0].text.includes("\n") && run[0].text.length < 120) { out.push(h("div", { class: "sys" }, run[0].text)); continue; }
       out.push(h("details", { class: "sys", "data-k": run[0].id, open: open.has(run[0].id) }, h("summary", {}, run.length === 1 ? `${run[0].text.split("\n")[0].slice(0, 70)} ›` : `${t("system", run.length)} ›`), run.map((m) => h("div", {}, m.text))));
     }
     for (const l of data.live) out.push(h("div", {}, h("div", { class: "who" }, l.name), l.html ? h("div", { class: "md", html: l.html }) : null, l.tools.length ? steps(l.tools, true) : h("div", { class: "steps" }, h("div", { class: "s" }, h("span", { class: "dot run" }), `${t("run")}…`))));
+    for (const m of later) out.push(message(m));
+    if (later.length) out.push(h("div", { class: "later" }, t("later")));
     for (const q of data.questions) {
       const answer = (decision) => act("permission.answer", { id: q.id, decision }).then(() => load());
       out.push(h("div", { class: "ask" }, h("b", {}, t("asks", q.agent)), h("code", {}, q.title), h("div", { class: "bs" }, h("button", { class: "bt pri", type: "button", onclick: () => answer("once") }, t("allow")), h("button", { class: "bt", type: "button", onclick: () => answer("always") }, t("always")), h("button", { class: "bt", type: "button", onclick: () => answer("deny") }, t("deny")))));
     }
     const tpl = data.template;
+    if (data.held) out.push(h("div", { class: "ask" }, h("b", {}, data.held.kind === "quota" ? t("paused", data.held.text) : data.held.text, "."), data.held.resetsAt ? h("span", {}, `${t("resets", when(data.held.resetsAt, true))}.`) : null, h("div", { class: "bs" }, h("button", { class: "bt pri", type: "button", onclick: () => word("continue") }, t(data.held.kind === "quota" ? "goOn" : "resume")))));
     for (const w of data.waiting) out.push(h("div", { class: "ask" }, h("b", {}, t("decision", w.name)), h("div", { class: "md", html: w.html })));
     if (tpl?.planWaiting && !data.busy) out.push(h("div", { class: "ask" }, h("b", {}, t("planReady")), h("div", { class: "bs" }, h("button", { class: "bt pri", type: "button", onclick: () => word("approve") }, t("approve")))));
     if (tpl && !data.busy && (tpl.paused || tpl.held)) out.push(h("div", { class: "ask" }, h("b", {}, tpl.held ? t("held") : t("paused", tpl.paused)), h("div", { class: "bs" }, h("button", { class: "bt pri", type: "button", onclick: () => word("continue") }, t("resume")))));
     talk.replaceChildren(...out.filter(Boolean));
     if (bottom) main.scrollTop = main.scrollHeight;
   }
-  async function load(jump) { try { const d = await call("phone.thread", { id }); if (view === me) { const first = !data; data = d; draw(jump || first); } } catch (e) { toast(e.message); if (!data) go("#"); } }
+  async function load(jump) { try { const d = await call("phone.thread", { id, count }); if (view === me) { const first = !data; data = d; draw(jump || first); if (first) document.fonts?.ready.then(() => { if (view === me && page === "talk") main.scrollTop = main.scrollHeight; }); if (page === "details" && Date.now() - infoAt > 10_000) loadInfo(); } } catch (e) { toast(e.message); if (!data) go("#"); } }
   const me = { room: id, refresh: load };
   view = me; load();
 }

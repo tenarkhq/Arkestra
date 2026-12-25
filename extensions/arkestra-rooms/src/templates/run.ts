@@ -6,6 +6,7 @@
 
 import { tr } from '../language';
 import type { AgentEvent } from '../agent';
+import { passQuota, type QuotaHit } from '../quotaStop';
 import type { Room } from '../room';
 import { TemplateEngine, type TemplateIO } from './engine';
 import { other, type Role } from './signals';
@@ -46,6 +47,8 @@ export class TemplateRun {
 	private pausedWith: string | undefined;
 	/** Whose turn was cut or failed: a bare Continue gives it to them again. */
 	private readonly cut = new Set<Role>();
+	/** The limit that paused the room (quotaStop.ts); going on lets it pass. */
+	private quota: QuotaHit | undefined;
 
 	constructor(private readonly room: Room, readonly state: TemplateState, io: TemplateIO, private readonly onActivity?: (role: Role, agentId: string, event: AgentEvent | { kind: 'start' } | { kind: 'end' }) => void) {
 		this.engine = new TemplateEngine(state, io, {
@@ -139,6 +142,10 @@ export class TemplateRun {
 		if (this.abort.signal.aborted) {
 			this.abort = new AbortController();
 		}
+		if (this.quota) {
+			passQuota(this.room.state, this.quota);
+			this.quota = undefined;
+		}
 		this.pausedWith = undefined;
 	}
 
@@ -172,6 +179,16 @@ export class TemplateRun {
 		this.running[role] = (async () => {
 			try {
 				while (this.pending[role] && !this.pausedWith) {
+					const hit = await this.room.overQuota();
+					if (this.pausedWith) {
+						break;
+					}
+					if (hit) {
+						// The other agent finishes its turn; the room pauses when nobody works.
+						this.quota = hit;
+						this.cut.add(role);
+						break;
+					}
 					this.pending[role] = false;
 					this.cut.delete(role);
 					this.emit({ kind: 'start', role, name: member.name });
@@ -200,6 +217,9 @@ export class TemplateRun {
 				}
 				this.running[role] = undefined;
 				if (!this.running[other(role)]) {
+					if (this.quota && !this.pausedWith && !this.state.ended) {
+						this.pause(this.quota.text);
+					}
 					this.emit({ kind: 'settled' });
 				}
 			}

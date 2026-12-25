@@ -17,6 +17,7 @@ import { ICONS, detailsPage, escapeHtml, type SharedStrings } from './threadHtml
 import { readForm } from './pageForm';
 import { detailsModel, elapsed, folderLabel, machineOf, type DetailsTask } from './threadModel';
 import { DetailsFollow, SETTLE_MS, type BarAction, type Surface } from './surface';
+import { lastQuotaStep } from './quotaStop';
 import { lastStep, roundsOf } from './rounds';
 import { agentMeter, formatTokens, quotaTone, tone } from './usage';
 import { FONT_ROOT, pageFonts } from './webviewFonts';
@@ -136,6 +137,10 @@ export class DetailsView implements vscode.WebviewViewProvider, vscode.Disposabl
 				const roomId = this.host.threads.activeRoomId();
 				(roomId ? await this.host.open(roomId) : undefined)?.stepRounds(message.up);
 				this.schedule();
+			} else if (message.type === 'quota' && typeof message.up === 'boolean') {
+				const roomId = this.host.threads.activeRoomId();
+				(roomId ? await this.host.open(roomId) : undefined)?.stepQuota(message.up);
+				this.schedule();
 			} else if (message.type === 'change' && typeof message.index === 'number') {
 				const change = this.shownChanges[message.index];
 				if (change) {
@@ -218,6 +223,10 @@ export class DetailsView implements vscode.WebviewViewProvider, vscode.Disposabl
 				`<div class="rr" title="${escapeHtml(vscode.l10n.t('How many rounds the agents may go on among themselves after your message. One round: each speaks once.'))}"><span class="n">${escapeHtml(vscode.l10n.t('Max. rounds'))}</span><span class="step">`
 				+ `<button type="button" data-rounds="down" aria-label="${escapeHtml(vscode.l10n.t('Fewer rounds'))}"${rounds ? '' : ' disabled'}>−</button><output${rounds ? '' : ' class="no"'}>${escapeHtml(value)}</output>`
 				+ `<button type="button" data-rounds="up" aria-label="${escapeHtml(vscode.l10n.t('More rounds'))}"${rounds >= lastStep ? ' disabled' : ''}>+</button></span></div>`);
+			const share = room.state.quotaStop ?? 0;
+			parts.push(`<div class="rr" title="${escapeHtml(vscode.l10n.t('The agents stop going on among themselves when any one\'s limit gets there. You can let them go on.'))}"><span class="n">${escapeHtml(vscode.l10n.t('Stop at quota'))}</span><span class="step">`
+				+ `<button type="button" data-quota="down" aria-label="${escapeHtml(vscode.l10n.t('Lower share'))}"${share ? '' : ' disabled'}>−</button><output${share ? '' : ' class="no"'}>${share ? `${share}%` : escapeHtml(vscode.l10n.t('off'))}</output>`
+				+ `<button type="button" data-quota="up" aria-label="${escapeHtml(vscode.l10n.t('Higher share'))}"${share >= lastQuotaStep ? ' disabled' : ''}>+</button></span></div>`);
 		}
 
 		parts.push('<div class="hr"></div>', head(vscode.l10n.t('Background tasks')));

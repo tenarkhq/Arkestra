@@ -12,11 +12,13 @@ import { homedir } from 'node:os';
 import * as path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ActivityBoard } from '../../extensions/arkestra-rooms/src/activity';
-import type { Agent, AgentEvent, AgentRegistry, ExistingSession } from '../../extensions/arkestra-rooms/src/agent';
+import type { Agent, AgentChoices, AgentEvent, AgentRegistry, ExistingSession } from '../../extensions/arkestra-rooms/src/agent';
 import { attachmentName } from '../../extensions/arkestra-rooms/src/images';
 import { agentGroups, rowState, withoutHidden, type AgentListing, type GroupItem, type HiddenSessions } from '../../extensions/arkestra-rooms/src/leftBar';
 import { importedRoomState, newRoomState, type Room, type RoomState } from '../../extensions/arkestra-rooms/src/room';
 import { matches, parseSections } from '../../extensions/arkestra-rooms/src/sections';
+import { effortsFor, fitChoice, modelName } from '../../extensions/arkestra-rooms/src/choice';
+import { knownLimits, lastQuotaStep } from '../../extensions/arkestra-rooms/src/quotaStop';
 import { lastStep, roundsOf } from '../../extensions/arkestra-rooms/src/rounds';
 import { SessionFollow } from '../../extensions/arkestra-rooms/src/sessionFollow';
 import { agentKind } from '../../extensions/arkestra-rooms/src/sessionHome';
@@ -28,8 +30,9 @@ import { DEFAULT_MAX, type TemplateType } from '../../extensions/arkestra-rooms/
 import { userWords } from '../../extensions/arkestra-rooms/src/threadModel';
 import { renderMarkdown } from '../../extensions/arkestra-rooms/src/threadHtml';
 import { summarize, titleFrom, type ThreadSummary } from '../../extensions/arkestra-rooms/src/threads';
-import { contextPercent } from '../../extensions/arkestra-rooms/src/usage';
+import { contextPercent, tightestLimit } from '../../extensions/arkestra-rooms/src/usage';
 import { turnState } from '../../extensions/arkestra-rooms/src/work';
+import { changesOf, diffOf } from './changes';
 
 export interface Question { readonly id: number; readonly roomId: string; readonly agent: string; readonly title: string }
 
@@ -41,6 +44,8 @@ export interface PhoneHost {
 	/** Keeps a new room and saves it. */
 	add(state: RoomState): Promise<Room>;
 	say(roomId: string, text: string): Promise<void>;
+	/** Continue in a free thread that was stopped. */
+	goOn(roomId: string): void;
 	stop(roomId: string): void;
 	busy(roomId: string): boolean;
 	paused(roomId: string): string | undefined;
@@ -65,6 +70,8 @@ interface Row { readonly id?: string; readonly session?: { readonly agentId: str
 
 const SESSIONS_FRESH_MS = 30_000;
 const MESSAGES = 60;
+const MOST_MESSAGES = 3000;
+const CHOICES_FRESH_MS = 10 * 60_000;
 const MAX_FILE = 25 * 1024 * 1024;
 
 export class Phone {
@@ -103,10 +110,25 @@ export class Phone {
 	async call(method: string, p: any): Promise<unknown> {
 		switch (method) {
 			case 'phone.home': return await this.home(String(p?.query ?? '').slice(0, 200));
-			case 'phone.thread': return await this.thread(String(p.id));
+			case 'phone.thread': return await this.thread(String(p.id), Number(p.count) || MESSAGES);
 			case 'phone.open': return await this.adopt(String(p.agentId), String(p.session));
 			case 'phone.say': return await this.say(String(p.id), String(p.text ?? ''), p.command === 'approve' || p.command === 'continue' ? p.command : undefined, p.files);
 			case 'phone.rounds': (await this.host.room(String(p.id))).stepRounds(p.up === true); return true;
+			case 'phone.quota': (await this.host.room(String(p.id))).stepQuota(p.up === true); return true;
+			case 'phone.details': return await this.details(await this.host.room(String(p.id)));
+			case 'phone.rename': return await this.rename(await this.host.room(String(p.id)), String(p.title ?? '').trim().slice(0, 200));
+			case 'phone.flag': return await this.flag(await this.host.room(String(p.id)), p);
+			case 'phone.choose': return await this.choose(await this.host.room(String(p.id)), String(p.agentId), { ...(p.model ? { model: String(p.model) } : {}), ...(p.effort ? { effort: String(p.effort) } : {}) });
+			case 'phone.invite': {
+				const room = await this.host.room(String(p.id));
+				if (p.agentId !== undefined) {
+					await room.invite(this.agent(String(p.agentId)).id);
+					return true;
+				}
+				return (await this.host.registry.inviteList(room.state.roster)).map(e => ({ id: e.agent.id, name: e.agent.name, ready: e.readiness.ready, ...(e.readiness.reason ? { reason: e.readiness.reason } : {}) }));
+			}
+			case 'phone.changes': { const s = (await this.host.room(String(p.id))).state; return await changesOf(s, this.folderOf(s)); }
+			case 'phone.diff': { const s = (await this.host.room(String(p.id))).state; return await diffOf(s, this.folderOf(s), Number(p.tree) || 0, String(p.path)); }
 			case 'phone.stop': this.host.stop(String(p.id)); return true;
 			case 'phone.new': return await this.start((Array.isArray(p.agentIds) ? p.agentIds : [p.agentId]).slice(0, 20).map(String), String(p.text ?? ''), p.files);
 			case 'phone.template': return await this.template(p);
@@ -124,7 +146,7 @@ export class Phone {
 	}
 
 	private stateOf(t: ThreadSummary, state: RoomState | undefined, running: boolean): State {
-		const asks = this.host.questions().some(q => q.roomId === t.id) || (!!state?.template && !state.template.ended && !this.host.busy(t.id) && Object.keys(state.template.waiting).length > 0);
+		const asks = this.host.questions().some(q => q.roomId === t.id) || (!!state?.held && !running) || (!!state?.template && !state.template.ended && !this.host.busy(t.id) && Object.keys(state.template.waiting).length > 0);
 		if (asks) {
 			return 'wait';
 		}
@@ -172,7 +194,7 @@ export class Phone {
 
 	// ---- one thread
 
-	private async thread(id: string): Promise<unknown> {
+	private async thread(id: string, count: number): Promise<unknown> {
 		const room = await this.host.room(id);
 		this.follow.attach(room); // a session that goes on elsewhere (a terminal, the vendor's app) keeps coming in
 		const s = room.state;
@@ -180,8 +202,11 @@ export class Phone {
 			const a = this.activity.get(id, agentId);
 			return { id: agentId, name: this.host.registry.get(agentId)?.name ?? agentId, turn: turnState(a.state, a.work, a.error, !!a.ran), ...(a.error ? { error: a.error.slice(0, 300) } : {}), ...(contextPercent(a.usage) !== undefined ? { context: contextPercent(a.usage) } : {}), ...(a.work?.todos.length ? { todos: a.work.todos.map(t => ({ text: t.text, status: t.status })) } : {}) };
 		});
-		const messages = s.messages.slice(-MESSAGES).map(m => ({
-			id: m.id, at: m.at, kind: m.author.kind, name: m.author.name,
+		const shown = Math.min(MOST_MESSAGES, Math.max(MESSAGES, Math.floor(count)));
+		const held = this.host.busy(id) ? undefined : s.held;
+		// The line that says why the thread stopped is the held block itself.
+		const messages = s.messages.slice(-shown).filter(m => m.id !== held?.at).map(m => ({
+			id: m.id, at: m.at, kind: m.author.kind, name: m.author.name, ...(room.unread.has(m.id) ? { later: true } : {}),
 			...(m.author.kind === 'agent' ? { parts: stepParts(m.text).map(p => 'md' in p ? { html: renderMarkdown(p.md) } : { steps: p.steps.map(x => x.label), label: stepsLabel(p.steps) }) }
 				: { text: (m.author.kind === 'user' ? userWords(m.text).replaceAll(`${this.host.folder(id)}${path.sep}`, '') : m.text).slice(0, 8000) }),
 		}));
@@ -190,12 +215,116 @@ export class Phone {
 		const rounds = roundsOf(s);
 		const waiting = t && !t.ended && !this.host.busy(id) ? Object.entries(t.waiting).map(([role, question]) => ({ name: t.members[role as 'A' | 'B'].name, html: renderMarkdown(question ?? '') })) : [];
 		return {
-			id, title: s.title, busy: this.host.busy(id), agents, messages, more: s.messages.length > MESSAGES, live,
+			id, title: s.title, busy: this.host.busy(id), agents, messages, more: s.messages.length > shown && shown < MOST_MESSAGES, live, ...(held ? { held: { kind: held.kind, text: held.text, ...(held.resetsAt ? { resetsAt: held.resetsAt } : {}) } } : {}),
 			questions: this.host.questions().filter(q => q.roomId === id),
 			...(t ? { template: { type: t.type, ...(t.ended ? { ended: t.ended } : {}), ...(this.host.paused(id) ? { paused: this.host.paused(id) } : {}), planWaiting: t.code?.planState === 'waiting', held: !!t.pending } } : {}),
 			waiting,
 			...(rounds !== undefined ? { rounds, roundsFull: rounds >= lastStep } : {}),
 		};
+	}
+
+	/** Where the thread's local agents work. */
+	private folderOf(s: RoomState): string | undefined {
+		return s.project?.startsWith('file:') ? fileURLToPath(s.project) : s.roster.filter(id => !id.includes('@')).map(id => this.host.cwd(id)).find(Boolean);
+	}
+
+	private readonly choices = new Map<string, { at: number; choices: AgentChoices }>();
+	private async choicesOf(agent: Agent | undefined): Promise<AgentChoices | undefined> {
+		const known = agent && this.choices.get(agent.id);
+		if (!agent?.choices || (known && Date.now() - known.at < CHOICES_FRESH_MS)) {
+			return known?.choices;
+		}
+		const choices = await agent.choices().catch(() => undefined);
+		if (choices?.models.length) {
+			this.choices.set(agent.id, { at: Date.now(), choices });
+		}
+		return choices;
+	}
+
+	/** What the thread's own page sets beside the conversation: its name and place, each agent's model, who may join, the limits, the changes. */
+	private async details(room: Room): Promise<unknown> {
+		const s = room.state;
+		const [agents, changes] = await Promise.all([
+			Promise.all(s.roster.map(async id => {
+				const agent = this.host.registry.get(id);
+				const choices = await this.choicesOf(agent);
+				const chosen = s.choices?.[id];
+				const own = s.adopted?.[id]?.model;
+				const limit = agent && tightestLimit({ input: 0, output: 0, cached: 0, limits: knownLimits(agent, this.changed) });
+				return {
+					id, ...(limit ? { limit: { label: limit.label, percent: Math.round(limit.usedPercent) } } : {}),
+					...(choices ? {
+						model: chosen?.model ?? '', effort: chosen?.effort ?? '', ...(own ? { own: modelName(own) } : {}),
+						models: choices.models.map(m => ({ id: m.id, label: modelName(m.id, m.label) })), efforts: effortsFor(choices, chosen?.model),
+					} : {}),
+				};
+			})),
+			changesOf(s, this.folderOf(s)).catch(() => []),
+		]);
+		return {
+			title: s.title, pinned: !!s.pinned, archived: !!s.archived, agents, changes: changes.length, quotaStop: s.quotaStop ?? 0, quotaFull: (s.quotaStop ?? 0) >= lastQuotaStep, canInvite: !s.template,
+		};
+	}
+
+	/** The same in the claude.ai account, for a thread that continues one of its sessions; what went wrong there, or nothing. */
+	private async inAccount(s: RoomState, act: (c: NonNullable<Agent['cloud']>, id: string) => Promise<void>): Promise<string | undefined> {
+		for (const [id, link] of Object.entries(s.adopted ?? {})) {
+			const cloud = this.host.registry.get(id)?.cloud;
+			if (link.bridge && cloud) {
+				try {
+					await act(cloud, link.bridge);
+				} catch (e) {
+					return e instanceof Error ? e.message : String(e);
+				}
+			}
+		}
+		return undefined;
+	}
+
+	private async rename(room: Room, title: string): Promise<unknown> {
+		if (!title || title === room.state.title) {
+			return {};
+		}
+		const failed = await this.inAccount(room.state, (c, id) => c.rename(id, title));
+		room.state.title = title;
+		room.state.renamed = true;
+		room.touch();
+		return failed ? { failed } : {};
+	}
+
+	private async flag(room: Room, p: { pinned?: unknown; archived?: unknown }): Promise<unknown> {
+		const s = room.state;
+		let failed: string | undefined;
+		if (typeof p.archived === 'boolean') {
+			const on = p.archived;
+			failed = await this.inAccount(s, (c, id) => on ? c.archive(id) : c.unarchive(id));
+			if (failed && !on) {
+				throw new Error(failed); // still archived there: it would come back archived
+			}
+			if (on) {
+				s.archived = true;
+				delete s.pinned;
+			} else {
+				delete s.archived;
+			}
+		}
+		if (typeof p.pinned === 'boolean') {
+			if (p.pinned) {
+				s.pinned = true;
+			} else {
+				delete s.pinned;
+			}
+		}
+		room.touch();
+		return failed ? { failed } : {};
+	}
+
+	private async choose(room: Room, agentId: string, choice: { model?: string; effort?: string }): Promise<boolean> {
+		const fitted = fitChoice(choice, await this.choicesOf(this.agent(agentId)));
+		const { [agentId]: _old, ...others } = room.state.choices ?? {};
+		room.state.choices = { ...others, ...(fitted.model || fitted.effort ? { [agentId]: fitted } : {}) };
+		room.touch();
+		return true;
 	}
 
 	/** Opens the thread that continues a CLI session, made now if there is none yet; its room id. */
@@ -251,11 +380,15 @@ export class Phone {
 			await this.host.word(id, { ...(command ? { command } : {}), prompt: full, raw: full, continueText: tr('Folytasd.', 'Continue.') });
 			return true;
 		}
+		if (command === 'continue' && !full) {
+			if (!room.state.held || this.host.busy(id)) {
+				return false;
+			}
+			this.host.goOn(id);
+			return true;
+		}
 		if (!full) {
 			return false;
-		}
-		if (this.host.busy(id)) {
-			throw new Error('busy');
 		}
 		if (!room.state.roster.length) {
 			throw new Error('there is no agent in this thread yet');

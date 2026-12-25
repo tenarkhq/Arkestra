@@ -621,6 +621,20 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 		await streamRun(run, stream, token, true);
 	};
 
+	/** A message typed while the agents of the room work joins what they do; false: nobody works, so it is sent as a new one. */
+	const joinRoom = async (room: Room, text: string): Promise<boolean> => {
+		const run = room.state.template ? ensureRun(room) : undefined;
+		if (room.state.template ? !run?.busy : room.roster.every(id => activity.get(room.id, id).state === 'idle')) {
+			return false;
+		}
+		const { text: prompt } = await references.expand(text, undefined, room.id);
+		if (run) {
+			await run.word({ prompt, raw: text, continueText: tr('Folytasd.', 'Continue.') });
+			return true;
+		}
+		return await room.join(prompt).catch(() => false);
+	};
+
 	/** One message to a room (slash commands, template rooms, Best-of-N, Plan mode, a plain round); the chat and the thread panel both send through here. */
 	const sendToRoom = async (room: Room, request: RoomRequest, stream: vscode.ChatResponseStream, token: vscode.CancellationToken): Promise<void> => {
 		// The message with its @-referenced material, resolved only when it goes to agents.
@@ -919,6 +933,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 		},
 		send: sendToRoom,
 		stop: roomId => remoteStop(roomId),
+		join: joinRoom,
 		modelLabel: async (room, agentId) => currentModelLabel(room.state.choices?.[agentId], await agentChoices(agentId), room.state.adopted?.[agentId]?.model, vscode.l10n.t('Default')),
 		agentChoices,
 		setChoice,
@@ -1521,6 +1536,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 		if (!room.roster.length) {
 			throw new Error('there is no agent in this thread yet');
 		}
+		if (await joinRoom(room, text)) {
+			return;
+		}
 		if (remoteRounds.has(roomId) || room.roster.some(id => activity.get(roomId, id).state !== 'idle')) {
 			throw new Error('a round is running in this thread; wait for it or stop it');
 		}
@@ -1539,6 +1557,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 	};
 	const remoteStop = async (roomId: string): Promise<void> => {
 		remoteRounds.get(roomId)?.abort();
+		// A turn another page or the phone started runs in the engine alone.
+		void engine?.request('room.stop', { id: roomId }).catch(() => undefined);
 		runs.get(roomId)?.pause(vscode.l10n.t('Stopped from another screen.'));
 	};
 	const snapshot = async (roomId: string): Promise<ThreadSnapshot | undefined> => {

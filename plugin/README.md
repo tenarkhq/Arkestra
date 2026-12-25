@@ -8,6 +8,7 @@ Arkestra runs the agents' own command-line tools with the logins and subscriptio
 
 - **One thread, several agents.** Everyone in it sees the whole conversation. Invite another agent at any point.
 - **Rooms go on when the window closes.** They run in a small background process, shared by all your windows; it quits by itself when nothing needs it.
+- **Write while they work.** Your message joins the conversation, and the next answer reads it. Set the most rounds they may go on for, and the quota they stop at.
 - **You decide.** Permission questions come up in the editor: once, always on this machine, always in this project, or no.
 
 ## Templates

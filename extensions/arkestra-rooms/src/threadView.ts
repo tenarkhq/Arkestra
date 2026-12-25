@@ -43,6 +43,8 @@ export interface ThreadHost {
 	send(room: Room, request: { readonly prompt: string; readonly command?: string }, stream: vscode.ChatResponseStream, token: vscode.CancellationToken): Promise<void>;
 	/** Stops what runs in the room (a round started elsewhere, a template room). */
 	stop(roomId: string): Promise<void>;
+	/** A message typed while the agents work joins what they do; false: nobody works, so it is sent as a new one. */
+	join(room: Room, text: string): Promise<boolean>;
 	/** The agent's model and effort in this thread, as the composer's chip shows it (`Opus 5.5 · High`, `Default`). */
 	modelLabel(room: Room, agentId: string): Promise<string>;
 	/** The models and efforts the agent offers (cached; reading them can be slow over SSH). */
@@ -840,10 +842,22 @@ export class ThreadViews implements vscode.Disposable {
 	/** One message through the chat's own path; its replies arrive as the room's rows. */
 	private async send(view: View, text: string): Promise<void> {
 		const room = view.roomId ? await this.host.open(view.roomId) : undefined;
-		if (!room || view.sending || !text.trim()) {
+		if (!room || !text.trim()) {
 			return;
 		}
 		const { command, prompt } = parseSlash(text, SLASH_COMMANDS);
+		if (!command && await this.host.join(room, text)) {
+			view.scroll = true;
+			this.schedule(view);
+			return; // it went into the running conversation
+		}
+		if (view.sending) {
+			// A command (or a word sent as they start) waits for the running turn: it goes back into the box.
+			view.notice = vscode.l10n.t('The agents are working. Send this when they are done, or stop them first.');
+			void view.panel.webview.postMessage({ type: 'insert', text });
+			this.schedule(view);
+			return;
+		}
 		if (command === 'new') {
 			this.openNew(room.state.project ? { project: room.state.project } : {});
 			return;

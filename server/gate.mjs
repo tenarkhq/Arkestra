@@ -102,7 +102,7 @@ function followEngine(socketPath) {
     }
     else if (n.event === "removed") rooms.delete(n.roomId);
     else if (n.event === "attention") tell(n.kind, n.roomId, n.text);
-    else if (n.event === "running" && n.running === false && !rooms.get(n.roomId)?.template) tell("done", n.roomId, TEXT.turnDone);
+    else if (n.event === "running" && n.running === false && !rooms.get(n.roomId)?.template && !rooms.get(n.roomId)?.held) tell("done", n.roomId, TEXT.turnDone);
     else if (n.event === "template") {
       const run = n.run ?? {};
       const members = Object.values(rooms.get(n.roomId)?.template?.members ?? {}).map((m) => m.name);
@@ -162,7 +162,7 @@ function followEngine(socketPath) {
 }
 
 // What the phone page may ask of the engine; everything else stays between the engine and the editor's pages.
-const PHONE_METHODS = /^(phone\.(home|thread|open|say|stop|new|template|options|delete|setup|rounds)|permission\.answer)$/;
+const PHONE_METHODS = /^(phone\.(home|thread|open|say|stop|new|template|options|delete|setup|rounds|quota|details|rename|flag|choose|invite|changes|diff)|permission\.answer)$/;
 const PHONE = /iPhone|iPod|Android.+Mobile/;
 const MAX_FILES_BODY = 80 * 1024 * 1024;
 

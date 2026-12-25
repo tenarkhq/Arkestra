@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.0
+
+- Write while the agents work: the message joins, and the next answer reads it. The button stops them only while the box is empty.
+- Stop at quota: set at what share of an agent's limit they stop going on among themselves. Off until you set it.
+- The agents answer a message typed meanwhile in turn, starting with the one who has not spoken yet.
+
 ## 0.9.6
 
 - Claude asks before a command its permission mode does not cover, instead of being refused silently.

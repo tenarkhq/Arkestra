@@ -296,3 +296,62 @@ test('the list reads a room again only when its file changed', async () => {
 	await store.remove(state.id);
 	assert.deepEqual(await store.list(), []);
 });
+
+test('a message typed while they work is answered from the next turn on by everyone; nobody working takes none', async () => {
+	const registry = new AgentRegistry();
+	let release!: () => void;
+	const gate = new Promise<void>(r => { release = r; });
+	const [seenA, seenB]: Message[][][] = [[], []];
+	registry.register(fakeAgent('a', { gate, seen: seenA }));
+	registry.register(fakeAgent('b', { seen: seenB }));
+	const room = new Room(newRoomState('t'), registry);
+	await room.invite('a');
+	await room.invite('b');
+	assert.equal(room.interject('too early'), false);
+	const round = room.say('one', () => { }, new AbortController().signal);
+	await new Promise(r => setTimeout(r, 20));
+	assert.equal(room.interject('two'), true);
+	const typed = room.messages.at(-1)!;
+	assert.deepEqual([typed.text, room.unread.has(typed.id)], ['two', true]);
+	release();
+	await round;
+	assert.equal(room.unread.size, 0);
+	const texts = (m: Message[]) => m.filter(x => x.author.kind === 'user').map(x => x.text);
+	assert.deepEqual(seenA.map(texts), [['one'], ['one', 'two']]);
+	assert.deepEqual(seenB.map(texts), [['one', 'two']]);
+	assert.deepEqual(room.messages.filter(m => m.author.kind === 'agent').map(m => m.author.id), ['a', 'b', 'a'], 'the one who has not spoken yet is next');
+	assert.equal(room.interject('too late'), false);
+});
+
+test('at the quota the user set they stop going on among themselves, and Continue lets them over it', async () => {
+	const registry = new AgentRegistry();
+	let used = 70;
+	const said: string[] = [];
+	const talker = (id: string, other: string): Agent => ({
+		id, name: id.toUpperCase(), detail: 'test', readiness: async () => ({ ready: true }),
+		// The vendor tells the limit with the turn, so nothing here waits for the minute between two readings.
+		turn: async (_input, onEvent) => { said.push(id); onEvent({ kind: 'usage', usage: { limits: [{ label: 'week', usedPercent: used, resetsAt: new Date(Date.now() + 3_600_000).toISOString() }] } }); onEvent({ kind: 'text', text: said.length < 9 ? `ok\n@${other}` : 'done' }); },
+	});
+	registry.register(talker('a', 'B'));
+	registry.register(talker('b', 'A'));
+	const room = new Room(newRoomState('t'), registry);
+	await room.invite('a');
+	await room.invite('b');
+	room.stepQuota(true); // 50
+	const go = (run: (signal: AbortSignal) => Promise<void>) => run(new AbortController().signal);
+	await go(signal => room.say('talk', () => { }, signal));
+	assert.deepEqual(said, ['a', 'b'], 'the first answers always go through');
+	assert.equal(room.state.held?.kind, 'quota');
+	assert.deepEqual(room.state.held?.next, ['a']);
+	assert.equal(room.messages.at(-1)!.id, room.state.held?.at);
+	assert.match(room.messages.at(-1)!.text, /weekly limit reached the 50% you set\. Write to let them go on\.$/);
+
+	await go(signal => room.goOn(() => { }, signal));
+	assert.deepEqual(said, ['a', 'b', 'a', 'b', 'a', 'b', 'a', 'b', 'a'], 'once let over, the same limit does not stop them again');
+	assert.equal(room.state.held, undefined);
+	used = 10;
+	for (let i = 0; i < 9; i++) { room.stepQuota(true); }
+	assert.equal(room.state.quotaStop, 95);
+	for (let i = 0; i < 9; i++) { room.stepQuota(false); }
+	assert.equal(room.state.quotaStop, undefined);
+});

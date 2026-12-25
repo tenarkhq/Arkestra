@@ -160,6 +160,15 @@ export class RemoteRoom extends Room {
 		this.fire('room.rounds', { up });
 	}
 
+	override stepQuota(up: boolean): void {
+		this.fire('room.quota', { up });
+	}
+
+	/** A message typed while the agents work; false: nobody works any more, so it goes as a new one. */
+	override async join(text: string): Promise<boolean> {
+		return await this.engine.request<boolean>('room.interject', { id: this.id, text });
+	}
+
 	override produce(agentId: string, lines: readonly string[]): boolean {
 		this.fire('room.produce', { agentId, lines });
 		return false;

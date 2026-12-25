@@ -98,7 +98,12 @@ async function tellInterrupted(): Promise<void> {
 		if (room.state.template && !room.state.template.ended) {
 			(await runOf(id, undefined)).interrupted(agentIds, reason);
 		}
-		room.post(tr(`Az Arkestra újraindult, közben ${names} munkája félbeszakadt. Írj, ha folytassa.`, `Arkestra restarted and cut the work of ${names}. Write to let it go on.`));
+		const text = tr(`Az Arkestra újraindult, közben ${names} munkája félbeszakadt`, `Arkestra restarted and cut the work of ${names}`);
+		if (room.state.template) {
+			room.post(`${text}.`);
+		} else {
+			room.hold('restart', text, agentIds);
+		}
 		// The gate connects again within a few seconds.
 		setTimeout(() => broadcast({ event: 'attention', roomId: id, kind: 'error', text: `${names}: ${reason}` }), 10_000).unref();
 	}
@@ -150,9 +155,14 @@ function track(room: Room): Room {
 		const [cwd, folder] = [projectFolder(room.state.project), roomFolder(room.id)];
 		return { ...(cwd ? { cwd } : {}), ...(existsSync(folder) ? { folder } : {}) };
 	};
+	let held = room.state.held;
 	room.onDidChange(() => {
 		save(room);
 		broadcast({ event: 'room', state: room.state });
+		if (room.state.held && room.state.held !== held && room.state.held.kind === 'quota') {
+			broadcast({ event: 'attention', roomId: room.id, kind: 'wait', text: room.state.held.text });
+		}
+		held = room.state.held;
 	});
 	return room;
 }
@@ -597,7 +607,12 @@ const phone: Phone = new Phone({
 		return room;
 	},
 	// The answer comes with the turn's news; the call itself only starts it.
-	say: async (id, text) => { void turn(id, undefined, (room, signal) => room.say(text, sinkFor(id), signal)).catch(e => console.error(`arkestra-engine: ${id}: ${(e as Error).message}`)); },
+	say: async (id, text) => {
+		if (!(await roomOf(id)).interject(text)) {
+			void turn(id, undefined, (room, signal) => room.say(text, sinkFor(id), signal)).catch(e => console.error(`arkestra-engine: ${id}: ${(e as Error).message}`));
+		}
+	},
+	goOn: id => { void turn(id, undefined, (room, signal) => room.goOn(sinkFor(id), signal)).catch(e => console.error(`arkestra-engine: ${id}: ${(e as Error).message}`)); },
 	stop: id => { running.get(id)?.abort(); runs.get(id)?.pause('stopped by you'); },
 	busy: id => running.has(id) || !!runs.get(id)?.busy,
 	paused: id => runs.get(id)?.paused,
@@ -633,7 +648,22 @@ function keepLanguage(): void {
 type Sink = (agent: Agent, event: AgentEvent | { kind: 'start' } | { kind: 'end' }) => void;
 const sinkFor = (roomId: string): Sink => (agent, event) => broadcast({ event: 'turn', roomId, agentId: agent.id, turn: event });
 
+/** The turn started last in each room, over or not: the next one waits for it (one stopped takes a moment to end). */
+const lastTurn = new Map<string, Promise<unknown>>();
 async function turn<T>(roomId: string, peer: Peer | undefined, run: (room: Room, signal: AbortSignal) => Promise<T>): Promise<T> {
+	const before = lastTurn.get(roomId);
+	const work = (before ?? Promise.resolve()).catch(() => undefined).then(() => turnNow(roomId, peer, run));
+	lastTurn.set(roomId, work);
+	try {
+		return await work;
+	} finally {
+		if (lastTurn.get(roomId) === work) {
+			lastTurn.delete(roomId);
+		}
+	}
+}
+
+async function turnNow<T>(roomId: string, peer: Peer | undefined, run: (room: Room, signal: AbortSignal) => Promise<T>): Promise<T> {
 	const room = await roomOf(roomId);
 	const abort = new AbortController();
 	running.set(roomId, abort);
@@ -652,16 +682,19 @@ async function turn<T>(roomId: string, peer: Peer | undefined, run: (room: Room,
 	}
 }
 
+/** What only the engine writes: a page's older copy must not bring it back. */
+const ENGINE_OWN = ['sessions', 'quotaStop', 'quotaPass', 'held'] as const;
+
 /** The fields a page may change itself; the messages are the engine's (they change through post, say, ...). */
 function update(room: Room, from: RoomState): void {
-	const { messages: _m, id: _i, roster: _r, sessions: _s, ...rest } = from;
+	const { messages: _m, id: _i, roster: _r, ...rest } = from;
 	// A template's state is the engine's once it has one: its run holds that object and changes it.
-	const owned = !!room.state.template;
-	if (owned) {
-		delete (rest as Partial<RoomState>).template;
+	const own = new Set<keyof RoomState>(['messages', 'id', 'roster', ...ENGINE_OWN, ...(room.state.template ? ['template' as const] : [])]);
+	for (const key of own) {
+		delete (rest as Partial<RoomState>)[key];
 	}
 	for (const key of Object.keys(room.state) as (keyof RoomState)[]) {
-		if (key !== 'messages' && key !== 'id' && key !== 'roster' && key !== 'sessions' && !(owned && key === 'template') && !(key in rest)) {
+		if (!own.has(key) && !(key in rest)) {
 			delete (room.state as any)[key];
 		}
 	}
@@ -742,6 +775,8 @@ async function handle(peer: Peer, method: string, p: any): Promise<unknown> {
 			}
 			return true;
 		}
+		case 'room.interject': return (await roomOf(p.id)).interject(String(p.text));
+		case 'room.quota': (await roomOf(p.id)).stepQuota(p.up === true); return true;
 		case 'room.say': await turn(p.id, peer, (room, signal) => room.say(p.text, sinkFor(room.id), signal, p.to)); return true;
 		case 'room.turnOf': return await turn(p.id, peer, (room, signal) => room.turnOf(p.agentId, sinkFor(room.id), signal));
 		case 'room.stop': running.get(p.id)?.abort(); return true;

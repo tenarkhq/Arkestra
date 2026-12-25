@@ -723,12 +723,15 @@ function renderNewChips() {
 	renderChips(cards.filter(c => selected.includes(c.id)).map(c => ({ label: c.label, dot: 'ok' })), newRight);
 	send.disabled = !selected.length;
 }
+// While the agents work the empty box stops them; with something in it, it sends.
+function stops() { return busy && mode === 'thread' && !input.value.trim() && !atts.length; }
 function updateSend() {
-	send.innerHTML = busy ? ${JSON.stringify(ICONS.stop)} : ${JSON.stringify(ICONS.send)};
-	send.title = busy ? strings.stop || '' : strings.send || '';
+	const stop = stops();
+	send.innerHTML = stop ? ${JSON.stringify(ICONS.stop)} : ${JSON.stringify(ICONS.send)};
+	send.title = stop ? strings.stop || '' : strings.send || '';
 	send.setAttribute('aria-label', send.title);
 	const loading = atts.some(a => !a.path);
-	if (mode === 'thread') { send.disabled = loading && !busy; } else { send.disabled = loading || !(selected || []).length; }
+	if (mode === 'thread') { send.disabled = loading; } else { send.disabled = loading || !(selected || []).length; }
 }
 function grow() { input.style.height = 'auto'; input.style.height = Math.min(240, input.scrollHeight) + 'px'; }
 // Files pasted or dropped into the composer: kept in the room's folder by the extension, sent as @file references.
@@ -801,7 +804,7 @@ boxEl.addEventListener('drop', e => {
 	if (dt.files && dt.files.length) { addFiles([...dt.files]); }
 });
 function submit() {
-	if (busy && mode === 'thread') { vscode.postMessage({ type: 'stop' }); return; }
+	if (stops()) { vscode.postMessage({ type: 'stop' }); return; }
 	if (atts.some(a => !a.path)) { return; }
 	const refs = atts.map(a => fileRef(a.path)).join(' ');
 	const typed = input.value;
@@ -825,9 +828,9 @@ function closeImage() { lightbox.classList.remove('on'); lbImg.removeAttribute('
 lightbox.addEventListener('click', e => { if (e.target !== lbImg) { closeImage(); } });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && lightbox.classList.contains('on')) { e.preventDefault(); e.stopPropagation(); closeImage(); input.focus(); } }, true);
 input.addEventListener('keydown', e => {
-	if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!busy) { submit(); } }
+	if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!stops()) { submit(); } }
 });
-input.addEventListener('input', () => { grow(); vscode.setState({ ...(vscode.getState() || {}), draft: input.value }); });
+input.addEventListener('input', () => { grow(); updateSend(); vscode.setState({ ...(vscode.getState() || {}), draft: input.value }); });
 send.addEventListener('click', submit);
 $('attach').addEventListener('click', () => openMenu('attach', { menu: 'attach' }));
 document.addEventListener('click', e => {
@@ -1042,6 +1045,7 @@ window.addEventListener('message', e => {
 });
 document.addEventListener('click', e => {
 	const b = e.target.closest('[data-change]'); if (b) { vscode.postMessage({ type: 'change', index: Number(b.dataset.change) }); return; }
+	const qs = e.target.closest('[data-quota]'); if (qs) { vscode.postMessage({ type: 'quota', up: qs.dataset.quota === 'up' }); return; }
 	const rs = e.target.closest('[data-rounds]'); if (rs) { vscode.postMessage({ type: 'rounds', up: rs.dataset.rounds === 'up' }); return; }
 	const rc = e.target.closest('[data-remote]'); if (rc) { const on = rc.getAttribute('aria-checked') !== 'true'; rc.setAttribute('aria-checked', String(on)); vscode.postMessage({ type: 'remote', on }); return; }
 	const s = e.target.closest('[data-shared]'); if (s) { vscode.postMessage({ type: 'shared', file: s.dataset.shared }); return; }

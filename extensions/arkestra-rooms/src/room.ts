@@ -9,6 +9,7 @@ import { readableAgentError } from './agentErrors';
 import { artifactsFromSessionLines, mergeProduced, type ProducedArtifact } from './produced';
 import { handedTo, handoverRule } from './handover';
 import { tr } from './language';
+import { noteLimits, passQuota, quotaHit, stepQuota, type QuotaHit } from './quotaStop';
 import { stepRounds } from './rounds';
 import { withoutSteps } from './steps';
 
@@ -67,6 +68,12 @@ export interface RoomState {
 	renamed?: boolean;
 	/** The most rounds the agents may go on among themselves after one message, set by the user; absent: no limit. */
 	maxRounds?: number;
+	/** The share (percent) of any agent's limit at which the agents stop going on among themselves, set by the user; absent: off. */
+	quotaStop?: number;
+	/** The limits the user let them go on over (`agent|window`), and until when. */
+	quotaPass?: Record<string, string>;
+	/** Why a free thread stopped halfway, whose turn comes, and the line (`at`) that says so; gone with the next message or Continue. */
+	held?: { readonly kind: 'quota' | 'restart'; readonly text: string; readonly next: readonly string[]; readonly at: string; readonly passes?: Readonly<Record<string, string>>; readonly resetsAt?: string };
 }
 
 /**
@@ -181,42 +188,130 @@ export class Room {
 		}
 	}
 
+	/** The running exchange of a free thread: who has answered the user's latest message, and the turns since it. */
+	private exchange?: { readonly answered: Set<string>; turns: number; readonly signal: AbortSignal };
+	/** Messages typed while the agents worked that no turn has been given yet. */
+	readonly unread = new Set<string>();
+
 	/**
 	 * Adds the user's message; every agent in the roster (or only those in `to`) answers it in
 	 * order with the full transcript. After that the agents go on among themselves for as long as
-	 * one hands over to another (handover.ts), up to the rounds the user allows. The roster is
-	 * read live, so an agent invited meanwhile still answers.
+	 * one hands over to another (handover.ts), up to the rounds and the quota the user allows. The
+	 * roster is read live, so an agent invited meanwhile still answers.
 	 */
 	async say(text: string, sink: TurnSink, signal: AbortSignal, to?: readonly string[]): Promise<void> {
+		const held = this.takeHeld();
+		if (held?.kind === 'quota') {
+			passQuota(this.state, held); // they wrote after it stopped here: that is the go-ahead
+		}
 		this.append({ kind: 'user', id: 'user', name: 'You' }, text);
+		await this.converse([], [], sink, signal, to);
+	}
+
+	/** A message typed while the agents work: the running turn goes on, and everyone answers it from the next one on. False: nobody works. */
+	interject(text: string): boolean {
+		if (!this.exchange || this.exchange.signal.aborted) {
+			return false;
+		}
+		this.exchange.answered.clear();
+		this.exchange.turns = 0;
+		this.append({ kind: 'user', id: 'user', name: 'You' }, text, undefined, id => this.unread.add(id));
+		return true;
+	}
+
+	/** `interject` wherever the room runs: here, or in the engine (RemoteRoom). */
+	async join(text: string): Promise<boolean> {
+		return this.interject(text);
+	}
+
+	/** The user's Continue in a thread that was stopped: those whose turn it was go on, without a new message. */
+	async goOn(sink: TurnSink, signal: AbortSignal): Promise<void> {
+		const held = this.takeHeld();
+		if (!held) {
+			return;
+		}
+		passQuota(this.state, held);
+		this.post(tr('Folytatás: menjetek tovább onnan, ahol abbamaradt.', 'Continue: go on from where it stopped.'));
+		await this.converse([...held.next], this.state.roster, sink, signal);
+	}
+
+	private takeHeld(): RoomState['held'] {
+		const held = this.state.held;
+		delete this.state.held;
+		return held;
+	}
+
+	/** Stops the thread with its reason and whose turn comes; the user's word or Continue lets it go on. */
+	hold(kind: 'quota' | 'restart', text: string, next: readonly string[], more: { readonly passes?: Readonly<Record<string, string>>; readonly resetsAt?: string } = {}): void {
+		this.post(`${text}. ${tr('Írj, ha folytassák.', 'Write to let them go on.')}`);
+		this.state.held = { kind, text, next: [...next], at: this.state.messages.at(-1)!.id, ...more };
+		this.touch();
+	}
+
+	/** Turn after turn: first those handed over to, then who has not answered yet; `answered` ones speak only when handed over to. */
+	private async converse(handed: string[], answered: readonly string[], sink: TurnSink, signal: AbortSignal, to?: readonly string[]): Promise<void> {
+		const talk = { answered: new Set(answered), turns: 0, signal };
+		this.exchange = talk;
+		let last: string | undefined;
 		const members = () => this.state.roster.filter(id => (!to?.length || to.includes(id)) && this.registry.get(id));
-		const answered = new Set<string>();
-		let handed: string[] = [];
-		let turns = 0;
-		while (!signal.aborted) {
-			const all = members();
-			handed = handed.filter(id => all.includes(id));
-			const next = handed.shift() ?? all.find(id => !answered.has(id));
-			if (!next) {
-				return;
-			}
-			// A round is one turn of every agent; the first answers to the user always go through.
-			const max = this.state.maxRounds;
-			if (max && turns >= max * all.length && answered.has(next)) {
-				if (all.every(id => answered.has(id))) {
-					this.post(tr(`A szál elérte a beállított ${max} kört. Írj, ha folytassák.`, `The thread reached the ${max} ${max === 1 ? 'round' : 'rounds'} you set. Write to let them go on.`));
+		try {
+			while (!signal.aborted) {
+				const all = members();
+				handed = handed.filter(id => all.includes(id));
+				// In the roster's order from the last speaker on: a message typed meanwhile does not give the word back to the same one.
+				const from = last ? all.indexOf(last) + 1 : 0;
+				const next = handed[0] ?? [...all.slice(from), ...all.slice(0, from)].find(id => !talk.answered.has(id));
+				if (!next) {
 					return;
 				}
-				continue;
+				// A round is one turn of every agent; the first answers to the user always go through.
+				const max = this.state.maxRounds;
+				if (max && talk.turns >= max * all.length && talk.answered.has(next)) {
+					if (all.every(id => talk.answered.has(id))) {
+						this.post(tr(`A szál elérte a beállított ${max} kört. Írj, ha folytassák.`, `The thread reached the ${max} ${max === 1 ? 'round' : 'rounds'} you set. Write to let them go on.`));
+						return;
+					}
+					handed.shift();
+					continue;
+				}
+				if (this.state.quotaStop && talk.answered.has(next)) {
+					const hit = await quotaHit(this.state, all.map(id => this.registry.get(id)!));
+					if (signal.aborted) {
+						return;
+					}
+					// A message typed while the limits were read is answered first.
+					if (hit && talk.answered.has(next)) {
+						this.hold('quota', hit.text, handed, { passes: hit.passes, ...(hit.resetsAt ? { resetsAt: hit.resetsAt } : {}) });
+						return;
+					}
+				}
+				handed.shift();
+				talk.answered.add(next);
+				talk.turns++;
+				last = next;
+				const agent = this.registry.get(next)!;
+				const reply = await this.runTurn(agent, sink, signal, all.length > 1);
+				const others = members().filter(id => id !== next).map(id => ({ id, name: this.registry.get(id)!.name }));
+				const wanted = handedTo(reply, others);
+				handed = [...wanted, ...handed.filter(id => !wanted.includes(id))];
 			}
-			answered.add(next);
-			turns++;
-			const agent = this.registry.get(next)!;
-			const reply = await this.runTurn(agent, sink, signal, all.length > 1);
-			const others = members().filter(id => id !== next).map(id => ({ id, name: this.registry.get(id)!.name }));
-			const wanted = handedTo(reply, others);
-			handed = [...wanted, ...handed.filter(id => !wanted.includes(id))];
+		} finally {
+			if (this.exchange === talk) {
+				this.exchange = undefined;
+			}
+			this.unread.clear();
 		}
+	}
+
+	/** The limit that reached the share the user set, for a template room's next turn; none: undefined. */
+	overQuota(): Promise<QuotaHit | undefined> {
+		return quotaHit(this.state, this.state.roster.map(id => this.registry.get(id)).filter((a): a is Agent => !!a));
+	}
+
+	/** The user raised or lowered the share of a limit the agents stop at, by one step. */
+	stepQuota(up: boolean): void {
+		stepQuota(this.state, up);
+		this.touch();
 	}
 
 	/** The user raised or lowered the most rounds by one step; a running exchange follows it at once. */
@@ -349,6 +444,7 @@ export class Room {
 			// The step lines of adopted sessions are for the eye: the agents get the answers' words.
 			const messages = this.state.messages.map(m => m.text.includes('<arkestra-step') ? { ...m, text: withoutSteps(m.text) } : m);
 			given = messages.at(-1)?.id;
+			this.unread.clear();
 			const transcript = this.forAgent ? [...await this.forAgent(agent, messages)] : [...messages];
 			const where = agent.id.includes('@') ? undefined : this.where?.();
 			const folder = this.state.template?.folder ?? where?.folder;
@@ -359,6 +455,9 @@ export class Room {
 				}
 				if (event.kind === 'text') {
 					reply += reply ? `\n\n${event.text}` : event.text;
+				}
+				if (event.kind === 'usage' && event.usage.limits?.length) {
+					noteLimits(agent, event.usage.limits);
 				}
 				sink(agent, event);
 			}, signal);
@@ -393,8 +492,10 @@ export class Room {
 		}
 	}
 
-	private append(author: Author, text: string, to?: readonly string[]): void {
-		this.state.messages.push({ id: newId(), at: this.now().toISOString(), author, text, ...(to?.length ? { to: [...to] } : {}) });
+	private append(author: Author, text: string, to?: readonly string[], known?: (id: string) => void): void {
+		const id = newId();
+		known?.(id);
+		this.state.messages.push({ id, at: this.now().toISOString(), author, text, ...(to?.length ? { to: [...to] } : {}) });
 		for (const listener of this.listeners) {
 			listener();
 		}
