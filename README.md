@@ -1,19 +1,24 @@
 # Arkestra
 
-Arkestra is an agent IDE: one desktop surface where different AI coding agents
-work side by side, in shared rooms, on your projects.
+**Claude Code, Codex and other AI coding agents in one conversation.** They read each other,
+correct each other and split the work, with the command-line tools and subscriptions you
+already have.
 
-It is built on a cleaned-up and reshaped VS Code (Code OSS) base. The surface
-aims to be as simple as Cursor, and more beautiful. It mixes the functions of the
-ChatGPT and Claude desktop apps with a room engine of its own.
+![Claude and Codex agreeing on a fix in one thread; a sample project](plugin/screens/thread.png)
+
+Get it as a plugin for [VS Code](https://marketplace.visualstudio.com/items?itemName=arkestra.arkestra),
+or for Cursor and other editors from [Open VSX](https://open-vsx.org/extension/arkestra/arkestra).
+Or run the whole editor in the browser from [your own Linux server](#running-it-on-a-server), with a
+page made for the phone.
 
 **Status: in daily use, before 1.0.** The browser edition on a Linux server and its phone
-page run; the plugin for VS Code and Cursor builds from the same sources. The desktop
+page run; the plugin for VS Code and Cursor is in both stores. The desktop
 apps for macOS, Windows and Linux are pre-releases, not signed yet.
 
 ## Platforms
 
-macOS, Windows and Linux, from one code base.
+The plugin is for macOS and Linux (tested on Linux so far); Windows is not tested yet. The server needs Linux. All from
+one code base, on a cleaned-up VS Code (Code OSS) base.
 
 ## Languages
 

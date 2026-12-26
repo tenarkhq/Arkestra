@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.1
+
+- The store page shows what Arkestra looks like and how to start. The plugin itself is unchanged.
+
 ## 0.10.0
 
 - Write while the agents work: the message joins, and the next answer reads it. The button stops them only while the box is empty.

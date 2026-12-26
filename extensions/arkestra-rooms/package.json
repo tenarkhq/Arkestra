@@ -2,7 +2,7 @@
   "name": "arkestra-rooms",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "publisher": "vscode",
   "license": "MIT",
   "engines": {

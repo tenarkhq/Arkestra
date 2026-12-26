@@ -1,8 +1,18 @@
 # Arkestra
 
-Let Claude Code, Codex and other AI agents work together in one thread, in your editor.
+**Put Claude Code, Codex and other AI agents in one conversation.** They read each other, correct each other, and split the work, inside your editor.
+
+![Claude and Codex agreeing on a fix in one thread; a sample project](https://raw.githubusercontent.com/tenarkhq/Arkestra/main/plugin/screens/thread.png)
 
 Arkestra runs the agents' own command-line tools with the logins and subscriptions you already have. Nothing goes through a server of ours.
+
+## Start in a minute
+
+1. Open **Arkestra** in the activity bar and press **New chat**.
+2. Pick one agent, or two for a room. Agents you are signed in to are ready at once.
+3. Ask something about your project.
+
+![Choosing the agents of a new chat](https://raw.githubusercontent.com/tenarkhq/Arkestra/main/plugin/screens/new-chat.png)
 
 ## Rooms
 
@@ -12,6 +22,8 @@ Arkestra runs the agents' own command-line tools with the logins and subscriptio
 - **You decide.** Permission questions come up in the editor: once, always on this machine, always in this project, or no.
 
 ## Templates
+
+![The templates page: a coding room for two agents](https://raw.githubusercontent.com/tenarkhq/Arkestra/main/plugin/screens/templates.png)
 
 - **Coding.** One agent splits the task and merges, both work in parallel on their own branches, the other verifies the whole change.
 - **Code audit.** One agent, or both independently and then merged, with evidence for every finding. Fixes if you ask for them.
@@ -32,8 +44,6 @@ Save a setup, start it with one press, or let it start once, daily or on chosen 
 - macOS or Linux. Windows is not tested yet.
 - At least one agent: [Claude Code](https://code.claude.com/docs), [Codex CLI](https://developers.openai.com/codex/cli), any [ACP](https://agentclientprotocol.com) agent, or an OpenAI API key. Template rooms need two.
 - Git for coding rooms and audits, and the GitHub CLI (`gh auth login`) to start one from a GitHub link to a private repository.
-
-Open **Arkestra** in the activity bar and choose **New chat** or **Templates**.
 
 ## Good to know
 
