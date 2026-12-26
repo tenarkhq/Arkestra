@@ -257,7 +257,7 @@ function userText(content: unknown): string | undefined {
 	return text;
 }
 
-const ARKESTRA_ROOM = 'You are Claude in an Arkestra room';
+const ARKESTRA_ROOM = /^You are Claude( 2[^\n]{0,60})? in an Arkestra room/;
 
 /** The sessions of a listing, newest first; those Arkestra's own rooms started are left out. */
 export function parseListing(out: string): ExistingSession[] {
@@ -309,7 +309,7 @@ export function parseListing(out: string): ExistingSession[] {
 				first ??= userText(data.message?.content);
 			}
 		}
-		if (first?.startsWith(ARKESTRA_ROOM)) {
+		if (first && ARKESTRA_ROOM.test(first)) {
 			continue;
 		}
 		const line = (s: string) => { const l = s.split('\n')[0].trim(); return l.length > 80 ? l.slice(0, 79).trimEnd() + '…' : l; };

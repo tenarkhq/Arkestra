@@ -87,7 +87,7 @@ test('English coding room: from the assignment to the landing', async () => {
 	const io: TemplateIO = {
 		fileExists: async () => false, readFile: async () => '', commitAll: async () => ({ sha: 'c1', files: 1 }), workTree: async () => ({ head: 'h', dirty: false }),
 		integrate: async () => ({ merged: 'm1', synced: true }), runTests: async () => ({ ok: true }), unmerged: async () => 0,
-		land: async () => ({ ok: true, how: 'merge', head: 'L1', where: '/repo' }),
+		land: async () => ({ ok: true, how: 'merge', head: 'L1', where: '/repo' }), propose: async () => ({ ok: false, detail: 'x' }),
 	};
 	const state = base({ code: code() });
 	const engine = new TemplateEngine(state, io, {

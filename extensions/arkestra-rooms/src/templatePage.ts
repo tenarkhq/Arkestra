@@ -9,7 +9,9 @@ import { fontFaces, fontSrc, TYPE_CSS, type PageFonts } from './fonts';
 /** The page's words, already translated. */
 export interface TemplatePageStrings {
 	readonly title: string; readonly saved: string; readonly start: string; readonly remove: string; readonly edit: string;
-	readonly newRoom: string; readonly needTwo: string;
+	readonly newRoom: string; readonly needOne: string; readonly needOneSub: string; readonly connect: string;
+	readonly model: string; readonly defaultModel: string; readonly sameQuota: string;
+	readonly land: string; readonly landBase: string; readonly landPr: string; readonly landBaseSub: string; readonly landPrSub: string;
 	readonly coding: string; readonly codingSub: string; readonly audit: string; readonly auditSub: string; readonly review: string; readonly reviewSub: string;
 	readonly task: string; readonly taskHint: string; readonly focus: string; readonly focusHint: string; readonly check: string; readonly checkHint: string;
 	readonly source: string; readonly sourceHint: string;
@@ -31,7 +33,7 @@ export interface TemplatePageStrings {
 }
 
 export interface TemplatePageData {
-	readonly agents: readonly { readonly id: string; readonly name: string }[];
+	readonly agents: readonly { readonly id: string; readonly name: string; readonly models?: readonly { readonly id: string; readonly label: string }[] }[];
 	readonly repos: readonly string[];
 	/** What the form opens with: a saved template's values, or the few the page knows (type, agents, repo, base, brief). */
 	readonly values: Readonly<Record<string, string>>;
@@ -49,7 +51,8 @@ const segment = (name: string, label: string, kinds: string, options: readonly (
 export function templatePage(opts: { readonly nonce: string; readonly fonts?: PageFonts; readonly data: TemplatePageData; readonly t: TemplatePageStrings }): string {
 	const { nonce, data, t } = opts;
 	const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
-	const agent = (slot: string) => `<label class="ag"><i data-letter="${slot}"></i><span><b data-name="${slot}"></b><small data-role="${slot}"></small></span><select data-in="${slot}" aria-label="${esc(t.agents)}">${data.agents.map(a => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}</select></label>`;
+	const agent = (slot: string) => `<div class="ag"><i data-letter="${slot}"></i><span><b data-name="${slot}"></b><small data-role="${slot}"></small></span><select data-in="${slot}" aria-label="${esc(t.agents)}">${data.agents.map(a => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}</select><select data-in="${slot}Model" aria-label="${esc(t.model)}"></select></div>`;
+	const what = (label: string, sub: string) => `<div><b>${esc(label)}</b><span>${esc(sub)}</span></div>`;
 	const kind = (id: string, label: string, sub: string) => `<button type="button" role="tab" data-type="${id}"><b>${esc(label)}</b><span>${esc(sub)}</span></button>`;
 	const cards = data.setups.map(s => `<div class="card${s.id === data.editing ? ' on' : ''}" data-id="${esc(s.id)}"><button type="button" class="open" data-act="open" title="${esc(t.edit)}"><b>${esc(s.name)}</b><span>${esc(s.what)}</span><span class="${s.timed ? 'timed' : ''}">${esc(s.when)}</span></button><button type="button" class="del" data-act="delete" title="${esc(t.remove)}" aria-label="${esc(t.remove)}">✕</button><button type="button" class="play" data-act="run" title="${esc(t.start)}" aria-label="${esc(`${t.start}: ${s.name}`)}"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 1.5v11l9-5.5z" fill="currentColor"/></svg></button></div>`).join('');
 	return `<!DOCTYPE html><html><head><meta charset="utf-8">
@@ -83,7 +86,9 @@ section { display: flex; flex-direction: column; gap: 10px; }
 @media (hover: none) { .del { opacity: 1; } }
 .box { border: 1px solid var(--line); border-radius: 16px; background: var(--panel); overflow: hidden; }
 .tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-bottom: 1px solid var(--line); }
-.tabs button { text-align: left; padding: 13px 18px 11px; border-bottom: 2px solid transparent; display: flex; flex-direction: column; gap: 3px; }
+.tabs > * { text-align: left; padding: 13px 18px 11px; border-bottom: 2px solid transparent; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.need { padding: 20px 18px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; } .need p { flex: 1 1 280px; margin: 0; font-size: 14px; } .need b { display: block; font-weight: 600; } .need span { color: var(--mute); }
+.note { font-size: 12px; line-height: 1.4; color: var(--mute); } .note:empty { display: none; }
 .tabs b { font-size: 14px; font-weight: 600; } .tabs span { font-size: 12px; color: var(--mute); }
 .tabs button[aria-selected=true] { background: color-mix(in srgb, var(--fg) 5%, transparent); border-bottom-color: var(--accent); } .tabs button[aria-selected=true] b { color: var(--accent); }
 .cols { display: flex; } .left { flex: 1; min-width: 0; padding: 18px; display: flex; flex-direction: column; gap: 14px; border-right: 1px solid var(--line); } .right { width: 390px; flex: none; padding: 18px; display: flex; flex-direction: column; gap: 14px; }
@@ -97,34 +102,34 @@ input:focus, textarea:focus { border-color: var(--vscode-focusBorder); } ::place
 .seg { display: flex; background: var(--deep); border: 1px solid var(--line); border-radius: 9px; padding: 3px; gap: 2px; }
 .seg button { flex: 1; min-height: 28px; border-radius: 6px; font-weight: 500; padding: 0 8px; color: var(--mute); white-space: nowrap; }
 .seg button:hover { color: var(--fg); } .seg button[aria-checked=true] { background: var(--on); color: var(--fg); }
-.ags { display: flex; align-items: center; gap: 8px; }
-.ag { position: relative; flex: 1; min-width: 0; height: 52px; border-radius: 10px; border: 1px solid var(--line); background: var(--deep); display: flex; align-items: center; gap: 10px; padding: 0 12px; cursor: pointer; }
+.lr { display: flex; align-items: center; justify-content: space-between; }
+.ag { min-width: 0; min-height: 52px; border-radius: 10px; border: 1px solid var(--line); background: var(--deep); display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 8px 12px; }
 .ag i { width: 28px; height: 28px; border-radius: 8px; font-style: normal; font-weight: 700; color: #111723; background: #C9A6FF; display: flex; align-items: center; justify-content: center; flex: none; } .ag i.claude { background: #FF7A59; } .ag i.codex { background: #7FB7FF; }
-.ag span { min-width: 0; display: flex; flex-direction: column; } .ag b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .ag small { font-size: 12px; color: var(--mute); }
-.ag select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; } .ag:focus-within { border-color: var(--vscode-focusBorder); }
-.sw { width: 36px; height: 36px; border-radius: 10px; border: 1px solid var(--line); color: var(--mute); display: flex; align-items: center; justify-content: center; flex: none; } .sw:hover { color: var(--fg); }
+.ag span { flex: 1 1 130px; min-width: 0; display: flex; flex-direction: column; } .ag b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .ag small { font-size: 12px; color: var(--mute); }
+.ag select { max-width: 100%; height: 32px; padding: 0 8px; border: 0; border-radius: 8px; background: var(--on); color: var(--fg); color-scheme: light dark; cursor: pointer; } .ag option { background: var(--vscode-dropdown-background, var(--bg)); color: var(--vscode-dropdown-foreground, var(--fg)); }
+.sw { width: 28px; height: 28px; border-radius: 7px; color: var(--mute); display: flex; align-items: center; justify-content: center; flex: none; } .sw:hover { color: var(--fg); }
 .plan { border-top: 1px solid var(--line); padding: 16px 18px; display: flex; flex-wrap: wrap; gap: 16px 22px; align-items: flex-end; } .plan .seg button { padding: 0 12px; } .plan input { width: 130px; }
 .dys { display: flex; gap: 4px; } .dys button { min-width: 38px; height: 36px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--line); font-weight: 600; color: var(--mute); } .dys button[aria-checked=true] { background: var(--accent); border-color: var(--accent); color: var(--accentfg); }
 .sk { display: flex; flex-direction: column; gap: 6px; } .sk label { display: flex; gap: 8px; align-items: center; cursor: pointer; } .sk input { width: 15px; height: 15px; accent-color: var(--accent); }
 .nx { flex-basis: 100%; color: var(--mute); }
 .foot { border-top: 1px solid var(--line); padding: 14px 18px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; } .foot .nm { width: 260px; } .foot .gap { flex: 1; }
 .b { height: 36px; padding: 0 14px; border-radius: 9px; border: 1px solid var(--line); font-weight: 500; } .b:hover { background: color-mix(in srgb, var(--fg) 6%, transparent); } .b.pri { background: var(--accent); border-color: var(--accent); color: var(--accentfg); font-weight: 600; padding: 0 18px; } .b.pri:hover { filter: brightness(1.08); } .b:disabled { opacity: .55; cursor: default; } .b[aria-expanded=true] { background: var(--on); }
-.none { margin: 0; color: var(--mute); }
 @media (max-width: 860px) { .cols { flex-direction: column; } .left { border-right: 0; border-bottom: 1px solid var(--line); } .right { width: auto; } .foot .nm { width: 100%; } }
 </style></head><body><main>
 <h1>${esc(t.title)}</h1>
 ${cards ? `<section><span class="l">${esc(t.saved)}</span><div class="cards">${cards}</div></section>` : ''}
 <section><span class="l">${esc(t.newRoom)}</span>
-${data.agents.length < 2 ? `<p class="none">${esc(t.needTwo)}</p>` : `<form class="box" novalidate>
+${!data.agents.length ? `<div class="box"><div class="tabs">${what(t.coding, t.codingSub)}${what(t.audit, t.auditSub)}${what(t.review, t.reviewSub)}</div><div class="need"><p><b>${esc(t.needOne)}</b><span>${esc(t.needOneSub)}</span></p><button type="button" class="b pri" id="connect">${esc(t.connect)}</button></div></div>` : `<form class="box" novalidate>
 <div class="tabs" role="tablist">${kind('coding', t.coding, t.codingSub)}${kind('audit', t.audit, t.auditSub)}${kind('review', t.review, t.reviewSub)}</div>
 <div class="cols"><div class="left">
 <label class="f" data-err="brief focus reviewPrompt"><span class="l" id="taskl"></span><textarea id="task" spellcheck="false"></textarea><span class="e"></span></label>
 <label class="f" data-for="review" data-err="reviewSource"><span class="l">${esc(t.source)}</span><input data-in="reviewSource" placeholder="${esc(t.sourceHint)}" autocomplete="off" spellcheck="false"><span class="e"></span></label>
 <div class="two"><div class="f" data-err="repo noRepo workspace"><label class="l" for="ws">${esc(t.repo)}</label><select id="ws"></select><input data-in="repo" id="wsother" placeholder="${esc(t.repoHint)}" aria-label="${esc(t.repoHint)}" autocomplete="off" autocapitalize="none" spellcheck="false"><span class="e"></span></div><label class="f" data-for="coding audit" data-err="base"><span class="l">${esc(t.branch)}</span><input data-in="base" autocomplete="off" spellcheck="false"><span class="e"></span></label></div>
-<div class="f" data-err="first second"><span class="l">${esc(t.agents)}</span><div class="ags">${agent('first')}<button type="button" class="sw" id="swap" title="${esc(t.swap)}" aria-label="${esc(t.swap)}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 5.5h9.5M10 3l2.5 2.5L10 8M13 10.5H3.5M6 8l-2.5 2.5L6 13"/></svg></button>${agent('second')}</div><span class="e"></span></div>
+<div class="f" data-err="first second"><div class="lr"><span class="l">${esc(t.agents)}</span><button type="button" class="sw" id="swap" title="${esc(t.swap)}" aria-label="${esc(t.swap)}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M5.5 13V3.5M3 6l2.5-2.5L8 6M10.5 3v9.5M8 10l2.5 2.5L13 10"/></svg></button></div>${agent('first')}${agent('second')}<span class="note" id="same"></span><span class="e"></span></div>
 </div><div class="right">
 ${segment('plan', t.plan, 'coding', [['none', t.planNone], ['approve', t.planApprove]])}
 ${segment('verify', t.end, 'coding', [['yes', t.verifyYes], ['no', t.verifyNo]])}
+<div class="f" data-for="coding" data-err="land">${segment('land', t.land, 'coding', [['base', t.landBase], ['pr', t.landPr]])}<span class="note" id="landsub"></span><span class="e"></span></div>
 ${segment('auditors', t.who, 'audit', [['both', t.both], ['A', t.onlyLead]])}
 ${segment('after', t.after, 'audit', [['doc', t.afterDoc], ['approve', t.afterAsk], ['fix', t.afterFix]])}
 ${segment('level', t.levels, 'audit', [['P0', 'P0'], ['P1', 'P0–P1'], ['P2', 'P0–P2'], ['P3', t.all]])}
@@ -158,20 +163,22 @@ document.addEventListener('click', e => {
 	if (act.dataset.act === 'run') { act.disabled = true; }
 	vscode.postMessage({ type: 'row', id: act.closest('.card').dataset.id, act: act.dataset.act });
 });
+document.getElementById('connect')?.addEventListener('click', () => vscode.postMessage({ type: 'connect' }));
 const form = document.querySelector('form');
 if (form) {
 	const $ = s => form.querySelector(s), $$ = s => [...form.querySelectorAll(s)];
 	const d = D.values;
 	const v = {
-		type: d.type || 'coding', first: d.first || D.agents[0].id, second: d.second || D.agents[1].id,
+		type: d.type || 'coding', first: d.first || D.agents[0].id, second: d.second || (D.agents[1] || D.agents[0]).id, firstModel: d.firstModel || '', secondModel: d.secondModel || '', land: d.land || 'base',
 		task: d.brief || d.focus || d.reviewPrompt || '', reviewSource: d.reviewSource || '', repo: d.repo || d.workspace || '', other: false, base: d.base || 'main',
 		plan: d.plan || 'none', verify: d.verify || 'yes', auditors: d.auditors === 'A' || d.auditors === 'B' ? 'A' : 'both',
 		after: !d.goal || d.goal === 'doc' ? 'doc' : d.goal === 'approve' ? 'approve' : 'fix', level: /^P/.test(d.goal || '') ? d.goal : 'P1',
 		scope: d.since ? 'since' : 'all', since: d.since || '', strict: d.strict || 'all', test: d.codeTest || d.auditTest || '',
 		saveName: d.saveName || '', schedule: d.schedule || 'none', days: d.days || '0', date: d.date || '', time: d.time || '06:30', skip: d.skip === undefined ? 'quota,same' : d.skip,
 	};
+	const swap = () => { [v.first, v.second, v.firstModel, v.secondModel] = [v.second, v.first, v.secondModel, v.firstModel]; };
 	// The page's first agent always leads; a template saved the other way round shows the same with the two swapped.
-	if ((v.type === 'coding' && d.coordinator === 'B') || (v.type === 'audit' && (d.lead === 'B' || d.auditors === 'B')) || (v.type === 'review' && d.reviewer === 'B')) { [v.first, v.second] = [v.second, v.first]; }
+	if ((v.type === 'coding' && d.coordinator === 'B') || (v.type === 'audit' && (d.lead === 'B' || d.auditors === 'B')) || (v.type === 'review' && d.reviewer === 'B')) { swap(); }
 	const short = r => { const m = (r.endsWith('.git') ? r.slice(0, -4) : r).split('/').filter(Boolean); return (r.includes('github.com') ? 'GitHub · ' : '') + m.slice(-2).join('/'); };
 	const known = [...new Set([...(v.repo ? [v.repo] : []), ...D.repos])];
 	v.other = !known.length;
@@ -211,15 +218,24 @@ if (form) {
 		$('#taskl').textContent = tasks[v.type][0];
 		$('#task').placeholder = tasks[v.type][1];
 		['first', 'second'].forEach((slot, i) => {
-			const a = D.agents.find(x => x.id === v[slot]) || D.agents[i];
+			const a = D.agents.find(x => x.id === v[slot]) || D.agents[i] || D.agents[0];
 			v[slot] = a.id;
-			const kind = a.id.split('@')[0], letter = $('[data-letter=' + slot + ']');
+			const kind = a.id.split('@')[0], letter = $('[data-letter=' + slot + ']'), models = $('select[data-in=' + slot + 'Model]'), list = a.models || [];
 			letter.className = kind;
 			letter.textContent = kind === 'codex' ? 'X' : a.name.charAt(0).toUpperCase();
-			$('[data-name=' + slot + ']').textContent = a.name;
+			$('[data-name=' + slot + ']').textContent = i && v.first === a.id ? a.name.replace(/( · |$)/, ' 2$1') : a.name;
 			$('[data-role=' + slot + ']').textContent = v.type === 'audit' && v.auditors === 'A' && i ? T.standsBy : roles[v.type][i];
 			$('select[data-in=' + slot + ']').value = a.id;
+			// A model the agent does not list any more is still what the template was saved with.
+			const known = list.some(m => m.id === v[slot + 'Model']) || !v[slot + 'Model'] ? list : [...list, { id: v[slot + 'Model'], label: v[slot + 'Model'] }];
+			models.hidden = !known.length;
+			models.replaceChildren(...[{ id: '', label: T.defaultModel }, ...known].map(m => { const o = document.createElement('option'); o.value = m.id; o.textContent = m.label; return o; }));
+			models.value = v[slot + 'Model'];
 		});
+		$('#same').textContent = v.first === v.second ? T.sameQuota.replace('{0}', D.agents.find(x => x.id === v.first).name) : '';
+		const base = v.base || 'main';
+		$('[data-name=land] [data-v=base]').textContent = T.landBase.replace('{0}', base);
+		$('#landsub').textContent = (v.land === 'pr' ? T.landPrSub : T.landBaseSub).replace('{0}', base);
 		const at = v.schedule === 'none' ? undefined : next();
 		if (D.saving) {
 			for (const el of $$('[data-at]')) { el.hidden = !el.dataset.at.split(' ').includes(v.schedule); }
@@ -246,8 +262,8 @@ if (form) {
 	};
 	const busy = on => { for (const b of $$('.foot .b')) { b.disabled = on; } if (on) { $('#go').textContent = T.working; } };
 	const values = () => {
-		const out = { type: v.type, first: v.first, second: v.second };
-		if (v.type === 'coding') { Object.assign(out, { repo: v.repo, base: v.base, brief: v.task, coordinator: 'A', plan: v.plan, codeTest: v.test, verify: v.verify }); }
+		const out = { type: v.type, first: v.first, second: v.second, firstModel: v.firstModel, secondModel: v.secondModel };
+		if (v.type === 'coding') { Object.assign(out, { repo: v.repo, base: v.base, brief: v.task, coordinator: 'A', plan: v.plan, codeTest: v.test, verify: v.verify, land: v.land }); }
 		if (v.type === 'audit') { Object.assign(out, { repo: v.repo, base: v.base, auditors: v.auditors, lead: 'A', since: v.scope === 'since' ? v.since : '', focus: v.task.split(String.fromCharCode(10)).join(' '), goal: v.after === 'fix' ? v.level : v.after, auditTest: v.after === 'doc' ? '' : v.test }); }
 		if (v.type === 'review') { Object.assign(out, { reviewPrompt: v.task, reviewSource: v.reviewSource, reviewer: 'A', strict: v.strict, workspace: v.repo }); }
 		if (D.saving) { Object.assign(out, { saveName: v.saveName, schedule: v.schedule, days: v.days, date: v.date, time: v.time, skip: v.skip, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }); }
@@ -259,7 +275,7 @@ if (form) {
 		if (type) { v.type = type.dataset.type; clear(); }
 		else if (seg) { v[seg.parentElement.dataset.name] = seg.dataset.v; }
 		else if (day) { const s = new Set(v.days.split(',').filter(Boolean)); s.has(day.dataset.day) ? s.delete(day.dataset.day) : s.add(day.dataset.day); v.days = [...s].sort().join(','); }
-		else if (e.target.closest('#swap')) { [v.first, v.second] = [v.second, v.first]; }
+		else if (e.target.closest('#swap')) { swap(); }
 		else if (e.target.closest('#sched')) { $('#plan').hidden = !$('#plan').hidden; }
 		else if (e.target.closest('#save')) { send(true); return; }
 		else { return; }
@@ -271,9 +287,8 @@ if (form) {
 		else if (el.id === 'ws') { v.other = el.value === '?'; v.repo = v.other ? '' : el.value; if (v.other) { $('#wsother').value = ''; draw(); $('#wsother').focus(); } }
 		else if (el.dataset.skip) { v.skip = $$('[data-skip]').filter(c => c.checked).map(c => c.dataset.skip).join(','); }
 		else if (el.dataset.in === 'first' || el.dataset.in === 'second') {
-			// Two different agents always: picking the other one's agent swaps them.
-			const other = el.dataset.in === 'first' ? 'second' : 'first';
-			if (v[other] === el.value) { v[other] = v[el.dataset.in]; }
+			// Another agent has other models; the same one may stand in both places.
+			v[el.dataset.in + 'Model'] = '';
 			v[el.dataset.in] = el.value;
 		} else if (el.dataset.in) { v[el.dataset.in] = el.value; }
 		const bad = el.closest('.bad');

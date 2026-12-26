@@ -6,10 +6,12 @@
 
 import * as vscode from 'vscode';
 import { randomBytes } from 'node:crypto';
-import type { AgentRegistry } from './agent';
+import type { AgentChoices, AgentRegistry } from './agent';
+import { modelName } from './choice';
 import { FormRequests } from './pageForm';
 import { templatePage, type TemplatePageStrings } from './templatePage';
-import { git, githubRepo, repoRoot } from './templates/gitio';
+import { firstId } from './secondSelf';
+import { git, githubRepo, pullRequestProblem, repoRoot } from './templates/gitio';
 import type { TemplateType } from './templates/types';
 import { nextRun, scheduleOf, type Setup } from './templates/schedule';
 import { templateFormSpec, templateRequest, type TemplateContext, type TemplateFormStrings, type TemplateRequest } from './templateSpec';
@@ -20,6 +22,8 @@ export type { TemplateRequest } from './templateSpec';
 const VIEW_TYPE = 'arkestra.templateRoom';
 /** A scheduled run is skipped from this much used quota, when the user asked for that. */
 const QUOTA_LIMIT = 80;
+/** The page does not wait longer than this for an agent's list of models. */
+const MODELS_MS = 4_000;
 
 /** The saved setups, which the room engine keeps and starts on their schedule. */
 export interface SetupsApi {
@@ -45,7 +49,7 @@ function strings(): TemplateFormStrings {
 		audit: vscode.l10n.t('Code audit'), auditDetail: vscode.l10n.t('A complete audit of the repository with evidence, by one agent or by both independently and merged; fixes optional.'),
 		review: vscode.l10n.t('Brief check'), reviewDetail: vscode.l10n.t('One agent reviews a document (a brief), the other fixes it, round after round, until the reviewer says PASS.'),
 		first: vscode.l10n.t('First agent'), second: vscode.l10n.t('Second agent'),
-		sameAgent: vscode.l10n.t('Pick two different agents.'),
+		noAgent: vscode.l10n.t('Pick an agent that is ready.'),
 		reviewPrompt: vscode.l10n.t('What should be checked, and against what?'),
 		reviewSource: vscode.l10n.t('The document'),
 		reviewSourceHint: vscode.l10n.t('A file path, or a GitHub file, issue or PR link. Empty: the task names it, or the fixer writes it.'),
@@ -60,6 +64,7 @@ function strings(): TemplateFormStrings {
 		plan: vscode.l10n.t('Slice plan'), planNone: vscode.l10n.t('Start at once'), planApprove: vscode.l10n.t('The slice plan waits for my approval'),
 		codeTest: vscode.l10n.t('Test command run at the end'), testHint: vscode.l10n.t('Empty: none.'),
 		verify: vscode.l10n.t('At the end'), verifyYes: vscode.l10n.t('The other agent verifies the whole change'), verifyNo: vscode.l10n.t('No verification'),
+		land: vscode.l10n.t('Where does the finished work go?'), landBase: vscode.l10n.t('Into the base branch'), landPr: vscode.l10n.t('Into a pull request'),
 		auditors: vscode.l10n.t('Who audits?'), auditorsBoth: vscode.l10n.t('Both ({@first} and {@second}), independently, then merged'), auditorsFirst: vscode.l10n.t('Only {@first}'), auditorsSecond: vscode.l10n.t('Only {@second}'),
 		lead: vscode.l10n.t('Who leads (merges, then fixes)?'), leadFirst: vscode.l10n.t('The first agent'), leadSecond: vscode.l10n.t('The second agent'),
 		since: vscode.l10n.t('Scope: changes since a branch, tag or commit'), sinceHint: vscode.l10n.t('Empty: the whole repository.'),
@@ -74,7 +79,10 @@ function strings(): TemplateFormStrings {
 function pageStrings(): TemplatePageStrings {
 	return {
 		title: vscode.l10n.t('Templates'), saved: vscode.l10n.t('Saved templates'), start: vscode.l10n.t('Start'), remove: vscode.l10n.t('Delete'), edit: vscode.l10n.t('Open in the form'),
-		newRoom: vscode.l10n.t('New room'), needTwo: vscode.l10n.t('A template room needs two ready agents. Connect another agent first.'),
+		newRoom: vscode.l10n.t('New room'), needOne: vscode.l10n.t('Connect an agent first'), needOneSub: vscode.l10n.t('One is enough, for example Claude Code or Codex.'), connect: vscode.l10n.t('Connect an agent'),
+		model: vscode.l10n.t('Model'), defaultModel: vscode.l10n.t('Default model'), sameQuota: vscode.l10n.t('Both work from the same {0} quota.', '{0}'),
+		land: vscode.l10n.t('Where does the finished work go?'), landBase: vscode.l10n.t('Into {0}', '{0}'), landPr: vscode.l10n.t('Pull request'),
+		landBaseSub: vscode.l10n.t('The finished, checked work goes straight into {0}.', '{0}'), landPrSub: vscode.l10n.t('{0} does not change. It uses your GitHub sign-in (gh).', '{0}'),
 		coding: vscode.l10n.t('Coding'), codingSub: vscode.l10n.t('Two in parallel, each on its own branch'),
 		audit: vscode.l10n.t('Code audit'), auditSub: vscode.l10n.t('With evidence, fixes if you want'),
 		review: vscode.l10n.t('Brief check'), reviewSub: vscode.l10n.t('One reviews, the other fixes'),
@@ -106,7 +114,7 @@ export class TemplateFormPage implements vscode.Disposable {
 	private panel: vscode.WebviewPanel | undefined;
 	private forms: FormRequests | undefined;
 
-	constructor(private readonly registry: AgentRegistry, private readonly start: (req: TemplateRequest) => Promise<void>, private readonly setups?: SetupsApi) { }
+	constructor(private readonly registry: AgentRegistry, private readonly start: (req: TemplateRequest) => Promise<void>, private readonly setups?: SetupsApi, private readonly models?: (agentId: string) => Promise<AgentChoices | undefined>) { }
 
 	dispose(): void {
 		this.panel?.dispose();
@@ -122,7 +130,7 @@ export class TemplateFormPage implements vscode.Disposable {
 			const panel = this.panel;
 			const forms = new FormRequests(message => void panel.webview.postMessage(message), vscode.l10n.t('Required'));
 			this.forms = forms;
-			panel.webview.onDidReceiveMessage(message => void (message?.type === 'row' ? this.row(String(message.id), String(message.act)) : forms.receive(message)));
+			panel.webview.onDidReceiveMessage(message => void (message?.type === 'connect' ? vscode.commands.executeCommand('arkestra.rooms.newChat') : message?.type === 'row' ? this.row(String(message.id), String(message.act)) : forms.receive(message)));
 			panel.onDidDispose(() => {
 				forms.cancelAll();
 				if (this.panel === panel) {
@@ -135,7 +143,7 @@ export class TemplateFormPage implements vscode.Disposable {
 		}
 		const panel = this.panel;
 		const spec = templateFormSpec(ctx, t);
-		const two = [...new Set([...(ctx.preset ?? []).filter(id => ctx.agents.some(a => a.id === id)), ...ctx.agents.map(a => a.id)])];
+		const two = [...new Set([...(ctx.preset ?? []).map(firstId).filter(id => ctx.agents.some(a => a.id === id)), ...ctx.agents.map(a => a.id)])];
 		panel.webview.html = templatePage({
 			nonce: randomBytes(16).toString('base64'),
 			fonts: pageFonts(panel.webview),
@@ -144,13 +152,13 @@ export class TemplateFormPage implements vscode.Disposable {
 				agents: ctx.agents, repos: ctx.repos ?? [], saving: !!this.setups,
 				setups: saved.map(s => ({ id: s.id, name: s.name, what: [kindName(s.request.type), repoName(s)].filter(Boolean).join(' · '), when: setupLine(s), timed: !!s.schedule && nextRun(s.schedule, Date.now()) !== null })),
 				...(editing ? { editing: editing.id } : {}),
-				values: editing?.values ?? {
-					type: ctx.task?.type ?? 'coding', ...(two[0] ? { first: two[0] } : {}), ...(two[1] ? { second: two[1] } : {}),
+				values: editing?.values ? { ...chosenModels(editing), ...editing.values } : {
+					type: ctx.task?.type ?? 'coding', ...(two[0] ? { first: two[0] } : {}), ...(two[1] ?? two[0] ? { second: two[1] ?? two[0] } : {}),
 					...(ctx.repo ? { repo: ctx.repo, base: ctx.branch || 'main' } : ctx.repos?.length ? { repo: ctx.repos[0] } : {}), ...(ctx.task?.brief ? { brief: ctx.task.brief } : {}),
 				},
 			},
 		});
-		if (ctx.agents.length < 2) {
+		if (!ctx.agents.length) {
 			return;
 		}
 		const values = await this.forms!.open(spec, async v => {
@@ -166,13 +174,17 @@ export class TemplateFormPage implements vscode.Disposable {
 			if (schedule && !name) {
 				return { field: 'saveName', message: vscode.l10n.t('A scheduled room needs a name.') };
 			}
+			const problem = req.code?.land === 'pr' ? await pullRequestProblem(req.code.repo) : undefined;
+			if (problem) {
+				return { field: 'land', message: problem };
+			}
 			try {
 				if (name && this.setups) {
 					const id = editing?.id ?? randomBytes(6).toString('hex');
 					const skip = (v.skip ?? '').split(',');
 					const { saveOnly, ...values } = v;
 					const project = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-					await this.setups.save({ id, name, request: req, values, ...(editing?.choices ? { choices: editing.choices } : {}), ...(project ? { project } : {}), ...(schedule ? { schedule, ...(skip.includes('quota') ? { quotaLimit: QUOTA_LIMIT } : {}), ...(skip.includes('same') ? { onlyNewCommits: true } : {}) } : {}) });
+					await this.setups.save({ id, name, request: req, values, ...(editing?.choices ? { choices: withEfforts(req.choices, editing.choices) } : {}), ...(project ? { project } : {}), ...(schedule ? { schedule, ...(skip.includes('quota') ? { quotaLimit: QUOTA_LIMIT } : {}), ...(skip.includes('same') ? { onlyNewCommits: true } : {}) } : {}) });
 					if (!saveOnly) {
 						await this.setups.run(id);
 					} else {
@@ -218,12 +230,31 @@ export class TemplateFormPage implements vscode.Disposable {
 	}
 
 	private async context(preset?: readonly string[], task?: { type?: TemplateType; brief?: string }): Promise<TemplateContext> {
-		const agents = (await this.registry.inviteList()).filter(e => e.readiness.ready).map(e => ({ id: e.agent.id, name: e.agent.name }));
+		const ready = (await this.registry.inviteList()).filter(e => e.readiness.ready).map(e => ({ id: e.agent.id, name: e.agent.name }));
+		const models = await Promise.all(ready.map(a => Promise.race([this.models?.(a.id).catch(() => undefined), new Promise<undefined>(done => setTimeout(() => done(undefined), MODELS_MS))])));
+		const agents = ready.map((a, i) => ({ ...a, ...(models[i]?.models.length ? { models: models[i]!.models.map(m => ({ id: m.id, label: modelName(m.id, m.label) })) } : {}) }));
 		const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
 		const repo = folder ? await repoRoot(folder).catch(() => undefined) : undefined;
 		const branch = repo ? (await git(repo, ['rev-parse', '--abbrev-ref', 'HEAD']).catch(() => ({ out: '' }))).out.trim() : '';
 		return { agents, ...(preset ? { preset } : {}), ...(task ? { task } : {}), ...(repo ? { repo } : {}), ...(branch && branch !== 'HEAD' ? { branch } : {}) };
 	}
+}
+
+/** The models a saved template starts its two agents with, for a form that was saved before it asked for them. */
+function chosenModels(s: Setup): Record<string, string> {
+	const model = (role: 'A' | 'B') => s.choices?.[s.request.members[role].id]?.model ?? '';
+	return { firstModel: model('A'), secondModel: model('B') };
+}
+
+/** The models the form says now, each with the effort the saved template had for that agent. */
+function withEfforts(models: TemplateRequest['choices'], old: NonNullable<Setup['choices']>): NonNullable<Setup['choices']> {
+	const out: Record<string, { model?: string; effort?: string }> = { ...models };
+	for (const [id, { effort }] of Object.entries(old)) {
+		if (effort) {
+			out[id] = { ...out[id], effort };
+		}
+	}
+	return out;
 }
 
 /** A saved template's line: when it starts next, and what its last scheduled start came to. */

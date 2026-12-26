@@ -59,13 +59,16 @@ test('an agent that is not ready cannot join, and the reason is kept', async () 
 	assert.deepEqual(room.roster, []);
 });
 
-test('the invite list shows ready agents first and leaves out the ones in the room', async () => {
+test('the invite list shows ready agents first and offers the ones in the room once more', async () => {
 	const registry = new AgentRegistry();
 	registry.register(fakeAgent('aider', { readiness: { ready: false, reason: 'machine unreachable', fix: 'retry' } }));
 	registry.register(fakeAgent('gpt'));
 	registry.register(fakeAgent('claude'));
 	const list = await registry.inviteList(['claude']);
-	assert.deepEqual(list.map(e => [e.agent.id, e.readiness.ready]), [['gpt', true], ['aider', false]]);
+	assert.deepEqual(list.map(e => [e.agent.id, e.readiness.ready]), [['claude~2', true], ['gpt', true], ['aider', false]]);
+	// Both of them are there: nobody a third time. A new chat starts with each agent once.
+	assert.ok(!(await registry.inviteList(['claude', 'claude~2'])).some(e => e.agent.id.startsWith('claude')));
+	assert.ok(!(await registry.inviteList()).some(e => e.agent.id.includes('~')));
 });
 
 test('a message to named agents runs only their turns', async () => {

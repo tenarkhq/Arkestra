@@ -24,6 +24,7 @@ add('github', github.activate);
 add('workspace', workspace.activate);
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
+	context.subscriptions.push(vscode.commands.registerCommand('arkestra.firstSteps', () => vscode.commands.executeCommand('workbench.action.openWalkthrough', `${context.extension.id}#start`, false)));
 	const socket = await ensureEngine(context).catch(error => { console.error('Arkestra: the room engine', error); return undefined; });
 	// The rooms part looks here (as in the server edition); without it the rooms run in this window's extension host.
 	if (socket) {

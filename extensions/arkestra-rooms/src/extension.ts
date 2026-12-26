@@ -23,6 +23,8 @@ import { ActivityView } from './activityView';
 import { currentModelLabel, fitChoice, type Choice } from './choice';
 import { threadListItem, threadSnapshot, type ThreadListItem, type ThreadSnapshot } from './threadSnapshot';
 import type { AgentChoices } from './agent';
+import { followFirstSteps, reached } from './firstSteps';
+import { roundNotice, runNotice, type RoomNotice } from './notices';
 import { TemplateFormPage, type TemplateRequest } from './templateForm';
 import { ChangesUi } from './changesView';
 import { InlineEdits } from './inlineEditUi';
@@ -1037,7 +1039,22 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 	});
 	context.subscriptions.push(gallery, currentChanged.event(() => gallery.refresh()));
 
-	const allThreads = async (): Promise<ThreadSummary[]> => (await store.list()).map(state => summarize(loaded.get(state.id)?.state ?? state));
+	context.subscriptions.push(followFirstSteps());
+	const noteSteps = (s: RoomState) => {
+		if (s.messages.some(m => m.author.kind === 'agent')) {
+			reached('hasThread');
+		}
+		if (s.template) {
+			reached('hasTemplateRoom');
+		} else if (s.roster.length > 1) {
+			reached('hasRoom');
+		}
+	};
+	const allThreads = async (): Promise<ThreadSummary[]> => {
+		const states = (await store.list()).map(state => loaded.get(state.id)?.state ?? state);
+		states.forEach(noteSteps);
+		return states.map(summarize);
+	};
 	const busy = (roomId: string) => (loaded.get(roomId)?.roster ?? []).some(id => activity.get(roomId, id).state !== 'idle');
 
 	// The left bar's status dots: what each thread was last seen at here (a thread seen in the Claude
@@ -1292,6 +1309,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 		const folder = path.join(context.globalStorageUri.fsPath, 'room-files', room.id);
 		const state = await templateState(req, room.id, folder, vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? '');
 		room.state.template = state;
+		if (req.choices) {
+			room.state.choices = { ...req.choices };
+		}
 		await store.save(room.state);
 		await ensureRun(room)!.start();
 		refreshThreads();
@@ -1312,7 +1332,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 			refreshThreads();
 			await threads.open(roomId);
 		},
-	} : undefined);
+	} : undefined, agentChoices);
 	context.subscriptions.push(templatePage);
 
 	if (controller) {
@@ -1576,6 +1596,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 	if (engine) {
 		// The engine's room changes come back into this page's copies; what only the page can do, the engine asks here.
 		context.subscriptions.push(new vscode.Disposable(engine.onRoom(state => {
+			noteSteps(state);
 			const room = loaded.get(state.id);
 			if (room instanceof RemoteRoom) {
 				room.mirror(state);
@@ -1603,6 +1624,25 @@ export async function activate(context: vscode.ExtensionContext): Promise<Arkest
 			hiddenSessions = list;
 			refreshThreadsLater();
 		}).dispose));
+		// A room that is done or waits, said once, unless its thread is on the screen here.
+		const tell = async (roomId: string, of: (state: RoomState) => RoomNotice | undefined) => {
+			const state = loaded.get(roomId)?.state ?? await store.load(roomId).catch(() => undefined);
+			const notice = state && of(state);
+			// Several windows hear of every room: the one with its project tells it, else the one in use.
+			const here = !!state?.project && (vscode.workspace.workspaceFolders ?? []).some(f => f.uri.toString() === state.project);
+			if (!state || !notice || threads.shows(roomId) || !(here || vscode.window.state.focused)) {
+				return;
+			}
+			const text = notice.branch ? vscode.l10n.t('The work is in {0}.', notice.branch) : notice.text ?? vscode.l10n.t('The agents finished their turn.');
+			const openIt = vscode.l10n.t('Open');
+			if (await vscode.window.showInformationMessage(notice.kind === 'done' ? vscode.l10n.t('Done: {0}. {1}', state.title, text) : vscode.l10n.t('Waits for you: {0}. {1}', state.title, text), openIt) === openIt) {
+				await threads.open(roomId);
+			}
+		};
+		context.subscriptions.push(
+			new vscode.Disposable(engine.onRunning((roomId, running) => { if (!running) { void tell(roomId, roundNotice); } }).dispose),
+			new vscode.Disposable(engine.onRun(n => { if (n.run.kind === 'end' || n.run.kind === 'wait' || n.run.kind === 'paused') { void tell(n.roomId, state => runNotice(n.run, state)); } }).dispose),
+		);
 		// Deleted on another page or the phone: this page lets go of it too.
 		context.subscriptions.push(new vscode.Disposable(engine.onRemoved(id => {
 			threads.close(id);

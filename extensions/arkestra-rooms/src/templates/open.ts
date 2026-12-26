@@ -7,7 +7,7 @@ import { tr } from '../language';
 import { copyFile, mkdir, stat } from 'node:fs/promises';
 import * as path from 'node:path';
 import type { TemplateRequest } from '../templateSpec';
-import { createWorkTrees, localRepo } from './gitio';
+import { createWorkTrees, localRepo, pullRequestProblem } from './gitio';
 import type { CodeState, ReviewState, TemplateState } from './types';
 
 /** `folder`: the room's own folder; `project`: the workspace a relative review source is read from. */
@@ -31,6 +31,11 @@ export async function templateState(req: TemplateRequest, roomId: string, folder
 	let code: CodeState | undefined;
 	if (req.code) {
 		const place = await localRepo(req.code.repo, req.code.base);
+		// Said before the work, not after it: a pull request needs a GitHub repository and a sign-in.
+		const problem = req.code.land === 'pr' ? await pullRequestProblem(place.repo) : undefined;
+		if (problem) {
+			throw new Error(problem);
+		}
 		const trees = await createWorkTrees(place.repo, place.base, roomId, { A: req.members.A.name, B: req.members.B.name });
 		code = { ...req.code, ...place, ...trees };
 	}

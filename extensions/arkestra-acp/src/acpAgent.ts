@@ -177,7 +177,7 @@ export class AcpAgent implements Agent {
 		const sessionId = room.sessionId!;
 		const transcript = formatMessages(input.transcript.filter(m => !room.seen.has(m.id)), this.id, fresh);
 		const shared = input.shared && room.sharedVersion !== input.shared.version ? `${input.shared.text}\n\n` : '';
-		const text = fresh ? `${roomPreamble(this.name)}\n\n${shared}${transcript}` : `${shared}${transcript}`;
+		const text = fresh ? `${roomPreamble(input.self ?? this.name)}\n\n${shared}${transcript}` : `${shared}${transcript}`;
 
 		// Message chunks are collected and handed to the room as whole messages: when a tool
 		// call starts, when the message id changes, and at the end of the turn.

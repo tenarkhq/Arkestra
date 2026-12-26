@@ -77,6 +77,8 @@ export interface TurnInput {
 	/** The model and reasoning effort chosen for this agent in this thread (AR38); unset: the agent's own default. */
 	readonly model?: string;
 	readonly effort?: string;
+	/** The name it goes by in this room when that is not its own (Claude 2, beside Claude). */
+	readonly self?: string;
 }
 
 export interface Agent {

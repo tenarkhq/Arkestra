@@ -79,6 +79,28 @@ export function commitTitle(who: string, answer: string): string {
 	return `${who}: ${first.slice(0, 72)}`;
 }
 
+/** An answer without its signal line. */
+export function withoutSignal(answer: string): string {
+	const lines = answer.trimEnd().split('\n');
+	return (codeSignal(answer) || auditSignal(answer) ? lines.slice(0, -1) : lines).join('\n').trim();
+}
+
+/** A brief's first line as a title: its first sentence, cut between words when it is long. */
+export function pullRequestTitle(line: string): string {
+	const sentence = /^(.{12,}?[^\s.])[.!?](?:\s|$)/.exec(line)?.[1] ?? line;
+	return sentence.length <= 72 ? sentence : `${sentence.slice(0, 72).replace(/[\s,;:]+\S*$/, '')}…`;
+}
+
+/** The room line of an opened pull request; the thread shows it as a card (pullRequestOf). */
+export function pullRequestLine(pr: { number: number; url: string; title: string; files: number; base: string }): string {
+	return tr(`Pull request nyitva: #${pr.number}\n${pr.title}, ${pr.files} fájl, a ${pr.base} ágba\n${pr.url}`, `Pull request open: #${pr.number}\n${pr.title}, ${pr.files} ${pr.files === 1 ? 'file' : 'files'}, into ${pr.base}\n${pr.url}`);
+}
+
+export function pullRequestOf(line: string): { title: string; detail: string; url: string } | undefined {
+	const m = /^(Pull request (?:nyitva|open): #\d+)\n(.+)\n(https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+)$/.exec(line);
+	return m ? { title: m[1], detail: m[2], url: m[3] } : undefined;
+}
+
 /** Findings of an audit document: "### F3 · P1 · title" headings. */
 export function auditFindings(text: string): { id: string; level: string; title: string }[] {
 	const out: { id: string; level: string; title: string }[] = [];

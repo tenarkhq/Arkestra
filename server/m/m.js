@@ -192,7 +192,7 @@ function threadView(id) {
   const setting = (name, small, control) => h("div", { class: "rk" }, h("div", {}, h("b", {}, name), h("small", {}, small)), control);
   const limitName = (label) => { const hours = /^(\d+)h$/.exec(label)?.[1]; return hours ? t("hours", hours) : label.replace(/^week\b/, t("week")).replace(" · ", " "); };
   function agentCard(a) {
-    const x = info?.agents.find((i) => i.id === a.id), kind = a.id.split("@")[0];
+    const x = info?.agents.find((i) => i.id === a.id), kind = a.id.split(/[@~]/)[0];
     const picks = (key, label, items) => h("select", { "aria-label": label, onchange: (e) => { const v = e.target.value; e.target.blur(); change("phone.choose", { agentId: a.id, model: x.model, effort: x.effort, [key]: v }); } }, items.map(([value, text]) => h("option", { value, selected: x[key] === value }, text)));
     return h("div", { class: "ag" },
       h("div", { class: "top" }, h("i", { class: kind }, kind === "codex" ? "X" : a.name.slice(0, 1).toUpperCase()), h("span", {}, h("b", {}, a.name), h("small", {}, [t(a.turn), a.context === undefined ? null : t("context", a.context), x?.limit ? `${t("limitAt", limitName(x.limit.label))} ${x.limit.percent}%` : null].filter(Boolean).join(" · ")))),
@@ -312,7 +312,7 @@ function newView() {
     box.area.placeholder = setup ? t("goSetup", options.setups.find((s) => s.id === setup)?.name) : t(type === "audit" ? "focus" : "task");
     box.area.disabled = Boolean(setup);
     const agents = options.agents.map((a) => {
-      const kind = a.id.split("@")[0], on = picked.includes(a.id) && !type && !setup;
+      const kind = a.id.split(/[@~]/)[0], on = picked.includes(a.id) && !type && !setup;
       // A tap adds or takes away an agent; one always stays. They answer in the order they were chosen.
       const tap = () => {
         if (!on) picked = [...picked.filter((id) => id !== a.id), a.id];

@@ -152,13 +152,16 @@ export class TemplateRun {
 	/** Mentions of the members (@Codex) in the user's text: who it is for. */
 	addressed(text: string): Role[] {
 		const roles: Role[] = [];
-		for (const role of ['A', 'B'] as Role[]) {
+		// The longer name first, and out of the text once read: `@Claude 2` does not speak to Claude.
+		for (const role of (['A', 'B'] as Role[]).sort((a, b) => this.state.members[b].name.length - this.state.members[a].name.length)) {
 			const name = this.state.members[role].name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-			if (new RegExp(`(^|[^\\p{L}\\p{N}_@])@${name}`, 'iu').test(text)) {
+			const said = new RegExp(`(^|[^\\p{L}\\p{N}_@])@${name}`, 'giu');
+			if (said.test(text)) {
 				roles.push(role);
+				text = text.replace(said, '$1');
 			}
 		}
-		return roles;
+		return roles.sort();
 	}
 
 	private outcome(): RunOutcome {

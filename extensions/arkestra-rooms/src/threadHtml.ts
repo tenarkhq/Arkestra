@@ -237,6 +237,7 @@ export interface ThreadStrings {
 	readonly other: (n: number) => string;
 	readonly working: string;
 	readonly copy: string;
+	readonly openOnGitHub?: string;
 	/** An error row's second sentence when an SSH machine has the thread's session, and its button. */
 	readonly runsOn?: (machine: string) => string;
 	readonly continueOn?: (machine: string) => string;
@@ -261,6 +262,8 @@ export function rowHtml(row: Row, s: ThreadStrings, md: (text: string, opts?: Ma
 				+ `<div class="acts"><button class="act" data-copy="${escapeHtml(row.id)}" title="${escapeHtml(s.copy)}" aria-label="${escapeHtml(s.copy)}">${COPY_ICON}</button>${time ? `<span>${escapeHtml(time)}</span>` : ''}</div></div>`;
 		case 'fold':
 			return foldHtml(row.items, s);
+		case 'pull':
+			return `<div class="notice pull"><div><b>${escapeHtml(row.title)}</b><span>${escapeHtml(row.text)}</span></div><a class="chip" href="${escapeHtml(row.url)}">${escapeHtml(s.openOnGitHub ?? 'Open on GitHub')}</a></div>`;
 		case 'error':
 			return errorHtml(row, s);
 	}
@@ -464,6 +467,7 @@ body { background: var(--vscode-editor-background); height: 100vh; display: flex
 .err { color: var(--err); font-size: 12.5px; }
 .notice { color: var(--mute); font-size: 13px; line-height: 1.55; border-left: 2px solid var(--line2); padding-left: 12px; }
 .notice .md p:last-child { margin-bottom: 0; }
+.notice.pull { border: 1px solid var(--line2); border-radius: 10px; padding: 11px 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; } .notice.pull > div { flex: 1 1 240px; min-width: 0; } .notice.pull b { display: block; color: var(--fg); font-size: 13.5px; font-weight: 600; } .notice.pull a { text-decoration: none; } .notice.pull a:hover { background: var(--hover); }
 .notice.error { color: var(--fg); border-left-color: var(--err); }
 .notice.error .eh { color: var(--err); font-size: 12px; font-weight: 600; margin-bottom: 2px; }
 .nbtns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }

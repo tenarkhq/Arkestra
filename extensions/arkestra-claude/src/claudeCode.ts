@@ -68,9 +68,11 @@ export function formatMessages(messages: readonly Message[], selfId: string, inc
 		.join('\n\n');
 }
 
-export const ROOM_PREAMBLE = 'You are Claude in an Arkestra room: a thread shared by the user and other AI agents. '
+/** `self`: the name it goes by in the room (Claude 2 beside Claude). */
+export const roomPreamble = (self: string) => `You are ${self} in an Arkestra room: a thread shared by the user and other AI agents. `
 	+ 'Messages are labelled by author. Answer the latest user request, take the other agents\' messages into account, '
 	+ 'and do not repeat what they already did.';
+export const ROOM_PREAMBLE = roomPreamble('Claude');
 
 /** Parses one stream-json line of `claude -p --output-format stream-json`. */
 export function parseLine(line: string): { events: AgentEvent[]; sessionId?: string; result?: { isError: boolean; text?: string }; contextUsed?: number; usage?: Usage } {
@@ -478,7 +480,7 @@ export class ClaudeCodeAgent implements Agent {
 		// A new CLI session (first turn, or after a restart) also gets Claude's own earlier answers.
 		const body = formatMessages(fresh, this.id, !session.sessionId);
 		const shared = input.shared && session.sharedVersion !== input.shared.version ? `${input.shared.text}\n\n` : '';
-		const prompt = session.sessionId ? `${shared}${body}` : `${ROOM_PREAMBLE}\n\n${shared}${body}`;
+		const prompt = session.sessionId ? `${shared}${body}` : `${roomPreamble(input.self ?? 'Claude')}\n\n${shared}${body}`;
 
 		// Plan mode is Claude Code's own: it reads and plans, nothing is changed (so nothing is asked either).
 		// The message goes over stdin: a whole thread is longer than one command-line argument may be.

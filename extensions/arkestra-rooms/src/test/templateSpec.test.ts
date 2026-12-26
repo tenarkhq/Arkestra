@@ -22,12 +22,12 @@ const read = (c: TemplateContext, values: Record<string, string>) => {
 };
 
 test('each type shows its own fields; the audit lead only for two auditors, its test only when it fixes', () => {
-	assert.deepEqual(ids(ctx, { type: 'review' }), ['type', 'first', 'second', 'reviewPrompt', 'workspace', 'reviewSource', 'reviewer', 'strict']);
-	assert.deepEqual(ids(ctx, { type: 'coding' }), ['type', 'first', 'second', 'repo', 'base', 'brief', 'coordinator', 'plan', 'codeTest', 'verify']);
-	assert.deepEqual(ids(ctx, { type: 'audit', auditors: 'both', goal: 'doc' }), ['type', 'first', 'second', 'repo', 'base', 'auditors', 'lead', 'since', 'focus', 'goal']);
-	assert.deepEqual(ids(ctx, { type: 'audit', auditors: 'B', goal: 'P1' }), ['type', 'first', 'second', 'repo', 'base', 'auditors', 'since', 'focus', 'goal', 'auditTest']);
+	assert.deepEqual(ids(ctx, { type: 'review' }), ['type', 'first', 'second', 'firstModel', 'secondModel', 'reviewPrompt', 'workspace', 'reviewSource', 'reviewer', 'strict']);
+	assert.deepEqual(ids(ctx, { type: 'coding' }), ['type', 'first', 'second', 'firstModel', 'secondModel', 'repo', 'base', 'brief', 'coordinator', 'plan', 'codeTest', 'verify', 'land']);
+	assert.deepEqual(ids(ctx, { type: 'audit', auditors: 'both', goal: 'doc' }), ['type', 'first', 'second', 'firstModel', 'secondModel', 'repo', 'base', 'auditors', 'lead', 'since', 'focus', 'goal']);
+	assert.deepEqual(ids(ctx, { type: 'audit', auditors: 'B', goal: 'P1' }), ['type', 'first', 'second', 'firstModel', 'secondModel', 'repo', 'base', 'auditors', 'since', 'focus', 'goal', 'auditTest']);
 	// Without a repository coding and audit say so instead of asking for a branch.
-	assert.deepEqual(ids({ agents }, { type: 'coding' }).slice(0, 4), ['type', 'first', 'second', 'repo']);
+	assert.deepEqual(ids({ agents }, { type: 'coding' }).slice(0, 6), ['type', 'first', 'second', 'firstModel', 'secondModel', 'repo']);
 });
 
 test('the thread used last chooses the two agents; a task presets the type and the brief', () => {
@@ -59,8 +59,23 @@ test('the room from the form: a brief check, a coding room with an issue as its 
 	assert.deepEqual(audit.code, { repo: '/repo', base: 'main', coordinator: 'B', prompt: '', plan: 'none', verify: true });
 });
 
-test('what cannot start says where: the same agent twice, no repository for coding', () => {
-	assert.deepEqual(templateRequest({ type: 'review', first: 'claude', second: 'claude', reviewPrompt: 'x' }, ctx, t), { field: 'second', message: 'sameAgent' });
+test('one agent can take both roles, each with its own model; the work can end in a pull request', () => {
+	const alone: TemplateContext = { agents: [agents[0]], repo: '/repo', branch: 'main' };
+	const spec = templateFormSpec(alone, t);
+	assert.equal((spec.fields.find(f => f.id === 'second') as { value?: string }).value, 'claude');
+	const room = read(alone, { type: 'coding', first: 'claude', second: 'claude', firstModel: 'opus', secondModel: 'sonnet', repo: '/repo', base: 'main', brief: 'x', land: 'pr' });
+	assert.ok(!('message' in room));
+	assert.deepEqual(room.members, { A: { id: 'claude', name: 'Claude' }, B: { id: 'claude~2', name: 'Claude 2' } });
+	assert.deepEqual(room.choices, { claude: { model: 'opus' }, 'claude~2': { model: 'sonnet' } });
+	assert.equal(room.code?.land, 'pr');
+	// No model picked: every agent keeps its own default, and the work lands in the base branch as before.
+	const plain = read(ctx, { type: 'coding', first: 'codex@dev', second: 'codex@dev', repo: '/repo', base: 'main', brief: 'x', land: 'base' });
+	assert.ok(!('message' in plain) && !plain.choices && !('land' in plain.code!));
+	assert.deepEqual(plain.members.B, { id: 'codex~2@dev', name: 'Codex 2 · dev' });
+});
+
+test('what cannot start says where: an agent that is not there, no repository for coding', () => {
+	assert.deepEqual(templateRequest({ type: 'review', first: 'claude', second: 'gone', reviewPrompt: 'x' }, ctx, t), { field: 'second', message: 'noAgent' });
 	assert.deepEqual(templateRequest({ type: 'coding', first: 'claude', second: 'gemini', brief: 'x' }, { agents }, t), { field: 'repo', message: 'noRepo' });
 	// A required brief is the form's own check.
 	assert.deepEqual(readForm(templateFormSpec(ctx, t), { type: 'coding', first: 'claude', second: 'gemini', brief: ' ' }, 'Required'), { ok: false, field: 'brief', message: 'Required' });

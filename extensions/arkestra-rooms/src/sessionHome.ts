@@ -7,15 +7,17 @@
 
 import type { Agent, ExistingSession } from './agent';
 import { artifactsFromSessionLines, mergeProduced } from './produced';
+import { firstId } from './secondSelf';
 import { mergeHistory, sessionHistoryOf, withMeta, type Message, type RoomState } from './room';
 
 /** A session as the Machines list shows it; `elsewhere`: a copy from another machine that no SSH machine here lists. */
 export type ListedSession = ExistingSession & { readonly elsewhere?: boolean };
 
-/** The CLI an agent runs, without its machine: `claude@prd` → `claude`. */
+/** The CLI an agent runs, without its machine: `claude@prd` → `claude`; a second self runs the same one. */
 export function agentKind(agentId: string): string {
-	const at = agentId.indexOf('@');
-	return at >= 0 ? agentId.slice(0, at) : agentId;
+	const first = firstId(agentId);
+	const at = first.indexOf('@');
+	return at >= 0 ? first.slice(0, at) : first;
 }
 
 /** Whether an agent runs on this machine (its id names no machine). */

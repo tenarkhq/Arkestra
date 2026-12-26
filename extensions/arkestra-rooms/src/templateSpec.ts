@@ -5,6 +5,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import type { FormSpec } from './pageForm';
+import { secondId, secondName } from './secondSelf';
 import { githubRepo } from './templates/gitio';
 import type { Role } from './templates/signals';
 import { DEFAULT_MAX, type AuditState, type Member, type TemplateType } from './templates/types';
@@ -14,10 +15,12 @@ export interface TemplateRequest {
 	readonly members: Record<Role, Member>;
 	readonly title: string;
 	readonly max: number;
+	/** The model each member (by id) starts with; none: its own default. */
+	readonly choices?: Readonly<Record<string, { model?: string; effort?: string }>>;
 	/** Where a review room works: a folder here, or a GitHub link; coding and audit rooms work in `code.repo`. */
 	readonly workspace?: string;
 	readonly review?: { reviewer: Role; prompt: string; source?: string; strict: 'all' | 'major' | 'critical' };
-	readonly code?: { repo: string; base: string; coordinator: Role; prompt: string; issue?: string; plan: 'approve' | 'none'; test?: string; verify: boolean };
+	readonly code?: { repo: string; base: string; coordinator: Role; prompt: string; issue?: string; plan: 'approve' | 'none'; test?: string; verify: boolean; land?: 'pr' };
 	readonly audit?: Pick<AuditState, 'auditors' | 'lead' | 'since' | 'focus' | 'goal' | 'fix' | 'levels'>;
 }
 
@@ -42,7 +45,7 @@ export interface TemplateFormStrings {
 	readonly audit: string; readonly auditDetail: string;
 	readonly review: string; readonly reviewDetail: string;
 	readonly first: string; readonly second: string;
-	readonly sameAgent: string;
+	readonly noAgent: string;
 	readonly reviewPrompt: string; readonly reviewSource: string; readonly reviewSourceHint: string;
 	readonly reviewer: string; readonly firstReviews: string; readonly secondReviews: string;
 	readonly strict: string; readonly strictAll: string; readonly strictMajor: string; readonly strictCritical: string;
@@ -50,6 +53,7 @@ export interface TemplateFormStrings {
 	readonly brief: string; readonly briefHint: string;
 	readonly coordinator: string; readonly firstCoordinates: string; readonly secondCoordinates: string;
 	readonly plan: string; readonly planNone: string; readonly planApprove: string;
+	readonly land: string; readonly landBase: string; readonly landPr: string;
 	readonly codeTest: string; readonly testHint: string;
 	readonly verify: string; readonly verifyYes: string; readonly verifyNo: string;
 	readonly auditors: string; readonly auditorsBoth: string; readonly auditorsFirst: string; readonly auditorsSecond: string;
@@ -63,8 +67,8 @@ export interface TemplateFormStrings {
 }
 
 export interface TemplateContext {
-	/** The ready agents (at least two). */
-	readonly agents: readonly Member[];
+	/** The ready agents, each with the models it offers. One is enough: it can take both roles. */
+	readonly agents: readonly (Member & { readonly models?: readonly { readonly id: string; readonly label: string }[] })[];
 	/** The agents of the thread used last: the first two come chosen. */
 	readonly preset?: readonly string[];
 	/** From a project view: the type and the task's link as the brief. */
@@ -99,7 +103,7 @@ function saveFields(): FormSpec['fields'] {
 export function templateFormSpec(ctx: TemplateContext, t: TemplateFormStrings): FormSpec {
 	const agents = ctx.agents.map(a => ({ value: a.id, label: a.name }));
 	const first = ctx.preset?.[0] && ctx.agents.some(a => a.id === ctx.preset![0]) ? ctx.preset[0] : ctx.agents[0]?.id;
-	const second = ctx.preset?.[1] && ctx.preset[1] !== first && ctx.agents.some(a => a.id === ctx.preset![1]) ? ctx.preset[1] : ctx.agents.find(a => a.id !== first)?.id;
+	const second = ctx.preset?.[1] && ctx.preset[1] !== first && ctx.agents.some(a => a.id === ctx.preset![1]) ? ctx.preset[1] : ctx.agents.find(a => a.id !== first)?.id ?? first;
 	const review = { field: 'type', in: ['review'] };
 	const code = { field: 'type', in: ['coding'] };
 	const audit = { field: 'type', in: ['audit'] };
@@ -121,6 +125,8 @@ export function templateFormSpec(ctx: TemplateContext, t: TemplateFormStrings): 
 			},
 			{ kind: 'choice', id: 'first', label: t.first, style: 'select', options: agents, ...(first ? { value: first } : {}) },
 			{ kind: 'choice', id: 'second', label: t.second, style: 'select', options: agents, ...(second ? { value: second } : {}) },
+			{ kind: 'text', id: 'firstModel', label: '', optional: true },
+			{ kind: 'text', id: 'secondModel', label: '', optional: true },
 			// Brief check
 			{ kind: 'textarea', id: 'reviewPrompt', label: t.reviewPrompt, when: review },
 			{ kind: 'text', id: 'workspace', label: t.repo, optional: true, when: review },
@@ -135,6 +141,7 @@ export function templateFormSpec(ctx: TemplateContext, t: TemplateFormStrings): 
 			{ kind: 'choice', id: 'plan', label: t.plan, when: code, options: [{ value: 'none', label: t.planNone }, { value: 'approve', label: t.planApprove }] },
 			{ kind: 'text', id: 'codeTest', label: t.codeTest, hint: t.testHint, optional: true, when: code },
 			{ kind: 'choice', id: 'verify', label: t.verify, when: code, options: [{ value: 'yes', label: t.verifyYes }, { value: 'no', label: t.verifyNo }] },
+			{ kind: 'choice', id: 'land', label: t.land, when: code, options: [{ value: 'base', label: t.landBase }, { value: 'pr', label: t.landPr }] },
 			{ kind: 'choice', id: 'auditors', label: t.auditors, when: audit, options: [{ value: 'both', label: t.auditorsBoth }, { value: 'A', label: t.auditorsFirst }, { value: 'B', label: t.auditorsSecond }] },
 			{ kind: 'choice', id: 'lead', label: t.lead, when: { field: 'auditors', in: ['both'] }, options: [{ value: 'A', label: t.leadFirst }, { value: 'B', label: t.leadSecond }] },
 			{ kind: 'text', id: 'since', label: t.since, hint: t.sinceHint, optional: true, when: audit },
@@ -158,12 +165,12 @@ export function templateRequest(values: Readonly<Record<string, string>>, ctx: T
 	const a = member(values.first ?? '');
 	const b = member(values.second ?? '');
 	if (!a || !b) {
-		return { field: a ? 'second' : 'first', message: t.sameAgent };
+		return { field: a ? 'second' : 'first', message: t.noAgent };
 	}
-	if (a.id === b.id) {
-		return { field: 'second', message: t.sameAgent };
-	}
-	const members: Record<Role, Member> = { A: { id: a.id, name: a.name }, B: { id: b.id, name: b.name } };
+	// The same agent for both roles: the second one is its second self, with a session and a model of its own.
+	const members: Record<Role, Member> = { A: { id: a.id, name: a.name }, B: a.id === b.id ? { id: secondId(b.id), name: secondName(b.name) } : { id: b.id, name: b.name } };
+	const picked = ([['A', values.firstModel], ['B', values.secondModel]] as const).filter(([, model]) => model).map(([role, model]) => [members[role].id, { model }]);
+	const choices = picked.length ? { choices: Object.fromEntries(picked) as Record<string, { model: string }> } : {};
 	const role = (v: string | undefined): Role => v === 'B' ? 'B' : 'A';
 	const line = (text: string) => text.split('\n')[0].slice(0, 50);
 	const type: TemplateType = values.type === 'review' || values.type === 'audit' ? values.type : 'coding';
@@ -175,7 +182,7 @@ export function templateRequest(values: Readonly<Record<string, string>>, ctx: T
 			return { field: 'workspace', message: t.noRepo };
 		}
 		const strict = values.strict === 'major' || values.strict === 'critical' ? values.strict : 'all';
-		return { type, members, title: fill(t.reviewTitle, line(prompt)), max: DEFAULT_MAX.review, ...(workspace ? { workspace } : {}), review: { reviewer: role(values.reviewer), prompt, ...(source ? { source } : {}), strict } };
+		return { type, members, ...choices, title: fill(t.reviewTitle, line(prompt)), max: DEFAULT_MAX.review, ...(workspace ? { workspace } : {}), review: { reviewer: role(values.reviewer), prompt, ...(source ? { source } : {}), strict } };
 	}
 	const repo = (values.repo ?? ctx.repo ?? '').trim();
 	if (!repo.startsWith('/') && !githubRepo(repo)) {
@@ -187,8 +194,8 @@ export function templateRequest(values: Readonly<Record<string, string>>, ctx: T
 		const ref = briefReference(brief);
 		const test = values.codeTest ?? '';
 		return {
-			type, members, title: fill(t.codingTitle, line(brief)), max: DEFAULT_MAX.coding,
-			code: { repo, base, coordinator: role(values.coordinator), prompt: ref.prompt, ...(ref.issue ? { issue: ref.issue } : {}), plan: values.plan === 'approve' ? 'approve' : 'none', ...(test ? { test } : {}), verify: values.verify !== 'no' },
+			type, members, ...choices, title: fill(t.codingTitle, line(brief)), max: DEFAULT_MAX.coding,
+			code: { repo, base, coordinator: role(values.coordinator), prompt: ref.prompt, ...(ref.issue ? { issue: ref.issue } : {}), plan: values.plan === 'approve' ? 'approve' : 'none', ...(test ? { test } : {}), verify: values.verify !== 'no', ...(values.land === 'pr' ? { land: 'pr' as const } : {}) },
 		};
 	}
 	const auditors: 'both' | Role = values.auditors === 'A' || values.auditors === 'B' ? values.auditors : 'both';
@@ -200,7 +207,7 @@ export function templateRequest(values: Readonly<Record<string, string>>, ctx: T
 			: { goal: 'doc' };
 	const test = goal.goal === 'fix' ? values.auditTest ?? '' : '';
 	return {
-		type, members, title: fill(t.auditTitle, since ? fill(t.sinceTitle, since) : base), max: DEFAULT_MAX.audit,
+		type, members, ...choices, title: fill(t.auditTitle, since ? fill(t.sinceTitle, since) : base), max: DEFAULT_MAX.audit,
 		code: { repo, base, coordinator: lead, prompt: '', plan: 'none', verify: true, ...(test ? { test } : {}) },
 		audit: { auditors, lead, ...(since ? { since } : {}), ...(focus ? { focus } : {}), ...goal },
 	};

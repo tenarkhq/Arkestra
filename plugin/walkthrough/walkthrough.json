@@ -1,0 +1,55 @@
+{
+  "id": "start",
+  "title": "First steps with Arkestra",
+  "description": "AI coding agents in one conversation, with the subscriptions you already have.",
+  "steps": [
+    {
+      "id": "agents",
+      "title": "Connect an agent",
+      "description": "Arkestra uses the sign-in of the Claude Code or Codex you have; no new account is needed.\n[Open the agents](command:arkestra.rooms.newChat)",
+      "media": {
+        "svg": "walkthrough/agents.svg",
+        "altText": "Claude is ready, Codex can be installed"
+      },
+      "completionEvents": [
+        "onContext:arkestra.agentReady"
+      ]
+    },
+    {
+      "id": "chat",
+      "title": "Start your first chat",
+      "description": "Ask something about your project. The room goes on working when you close the window.\n[New chat](command:arkestra.rooms.newChat)",
+      "media": {
+        "svg": "walkthrough/chat.svg",
+        "altText": "A question about the project and the answer"
+      },
+      "completionEvents": [
+        "onContext:arkestra.hasThread"
+      ]
+    },
+    {
+      "id": "invite",
+      "title": "Invite another agent",
+      "description": "It sees the whole conversation and goes on from there. It can be another company's agent, or the same one with another model.\n[Invite an agent](command:arkestra.rooms.invite)",
+      "media": {
+        "svg": "walkthrough/invite.svg",
+        "altText": "Codex answers Claude in the same thread"
+      },
+      "completionEvents": [
+        "onContext:arkestra.hasRoom"
+      ]
+    },
+    {
+      "id": "templates",
+      "title": "Give them work together",
+      "description": "Coding, code audit or brief check: the roles are ready, and one press starts them.\n[Open the templates](command:arkestra.rooms.newTemplateRoom)",
+      "media": {
+        "svg": "walkthrough/templates.svg",
+        "altText": "Coding, code audit and brief check"
+      },
+      "completionEvents": [
+        "onContext:arkestra.hasTemplateRoom"
+      ]
+    }
+  ]
+}

@@ -15,9 +15,11 @@ export interface OpenAIOptions {
 	readonly fetch?: typeof fetch;
 }
 
-export const ROOM_INSTRUCTIONS = 'You are GPT in an Arkestra room: a thread shared by the user and other AI agents. '
+/** `self`: the name it goes by in the room (GPT 2 beside GPT). */
+export const roomInstructions = (self: string) => `You are ${self} in an Arkestra room: a thread shared by the user and other AI agents. `
 	+ 'Messages are labelled by author. Answer the latest user request, take the other agents\' messages into account, '
 	+ 'and do not repeat what they already did. You cannot run tools or change files; the coding agents in the room can.';
+export const ROOM_INSTRUCTIONS = roomInstructions('GPT');
 
 /** The thread as Responses API input: GPT's own messages as assistant turns, everyone else labelled. */
 export function toInput(messages: readonly Message[], selfId: string): { role: 'user' | 'assistant'; content: string }[] {
@@ -107,7 +109,7 @@ export class OpenAIAgent implements Agent {
 		const effort = input.effort ?? this.options.reasoningEffort;
 		const body = {
 			model: input.model || this.options.model,
-			instructions: input.shared ? `${ROOM_INSTRUCTIONS}\n\n${input.shared.text}` : ROOM_INSTRUCTIONS,
+			instructions: `${roomInstructions(input.self ?? 'GPT')}${input.shared ? `\n\n${input.shared.text}` : ''}`,
 			input: toInput(input.transcript, this.id),
 			stream: true,
 			store: false,

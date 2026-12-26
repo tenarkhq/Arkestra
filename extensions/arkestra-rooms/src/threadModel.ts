@@ -9,6 +9,7 @@ import type { AgentEvent } from './agent';
 import { readableAgentError, splitError } from './agentErrors';
 import type { Message, RoomState } from './room';
 import { withoutAttachments } from './references';
+import { pullRequestOf } from './templates/signals';
 import { instructionLine } from './threads';
 import { contextPercent } from './usage';
 import { turnState, type TurnState } from './work';
@@ -97,6 +98,8 @@ export type Row =
 	| { readonly type: 'user'; readonly id: string; readonly at: string; readonly text: string; readonly attached: number }
 	| { readonly type: 'agent'; readonly id: string; readonly at: string; readonly agentId: string; readonly name: string; readonly text: string }
 	| { readonly type: 'fold'; readonly id: string; readonly items: readonly FoldItem[] }
+	/** A pull request a coding room opened, with its link. */
+	| { readonly type: 'pull'; readonly id: string; readonly title: string; readonly text: string; readonly url: string }
 	/**
 	 * The error an agent's turn ended with, in plain words. `missing`: its CLI is not on that
 	 * computer; `home`: the SSH agent whose machine has the thread's session (the view fills it in).
@@ -138,6 +141,11 @@ export function threadRows(messages: readonly Message[]): Row[] {
 				rows.push({ type: 'error', id: `${m.id}:error`, agentId: m.author.id, name: m.author.name, text: readable.text, ...(readable.missing ? { missing: true } : {}) });
 			}
 		} else {
+			const pull = m.to ? undefined : pullRequestOf(m.text);
+			if (pull) {
+				rows.push({ type: 'pull', id: m.id, title: pull.title, text: pull.detail, url: pull.url });
+				continue;
+			}
 			fold({ id: m.id, kind: 'system', summary: m.to ? oneLine(`${m.author.name}: ${instructionLine(m.text)}`) : oneLine(m.text) });
 		}
 	}

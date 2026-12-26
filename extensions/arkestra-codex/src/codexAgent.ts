@@ -175,9 +175,11 @@ export function formatMessages(messages: readonly Message[], selfId: string, inc
 		.join('\n\n');
 }
 
-export const ROOM_PREAMBLE = 'You are Codex in an Arkestra room: a thread shared by the user and other AI agents. '
+/** `self`: the name it goes by in the room (Codex 2 beside Codex). */
+export const roomPreamble = (self: string) => `You are ${self} in an Arkestra room: a thread shared by the user and other AI agents. `
 	+ 'Messages are labelled by author. Answer the latest user request, take the other agents\' messages into account, '
 	+ 'and do not repeat what they already did.';
+export const ROOM_PREAMBLE = roomPreamble('Codex');
 
 /** What a started thread item shows in the room, if anything. */
 export function describeItem(item: any): string | undefined {
@@ -551,7 +553,7 @@ export class CodexAgent implements Agent {
 		}
 		const freshThread = !room.threadId;
 		if (freshThread) {
-			const started = await client.request<{ thread: { id: string } }>('thread/start', { ...threadParams, developerInstructions: ROOM_PREAMBLE });
+			const started = await client.request<{ thread: { id: string } }>('thread/start', { ...threadParams, developerInstructions: roomPreamble(input.self ?? 'Codex') });
 			room.threadId = started.thread.id;
 			room.server = client;
 			room.seen = new Set(); room.sharedVersion = undefined;

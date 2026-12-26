@@ -19,7 +19,7 @@ export type LiveEntry = SessionEntry & { readonly id: string };
  * A message Arkestra itself sent into the session (a room turn): the room already has it and
  * the answer to it. The preambles, the shared rules block, or a transcript's author labels.
  */
-export const ARKESTRA_PROMPT = /^(You are (Claude|Codex) in an Arkestra room|(?:Közös szabályok és memória|Shared rules and memory) \(Arkestra|\[(You|you, earlier|[^\]\n]{1,80} \(agent\))\]\n|\[room\] )/;
+export const ARKESTRA_PROMPT = /^(You are (Claude|Codex)( 2[^\n]{0,60})? in an Arkestra room|(?:Közös szabályok és memória|Shared rules and memory) \(Arkestra|\[(You|you, earlier|[^\]\n]{1,80} \(agent\))\]\n|\[room\] )/;
 
 /** Splits bytes into whole lines, keeping a partial last line for the next chunk; offsets in bytes. */
 export class LineSplitter {

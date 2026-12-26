@@ -58,6 +58,9 @@ if (store === "marketplace") {
   delete contributes.views["arkestra-details"];
   delete contributes.viewsContainers.secondarySidebar;
 }
+// The first steps, on the editor's own Get Started page: it opens by itself after the installation.
+contributes.walkthroughs = [await json(path.join(here, "walkthrough/walkthrough.json"))];
+contributes.commands.push({ command: "arkestra.firstSteps", title: "First steps", category: "Arkestra" });
 const twice = (list, key) => list.map((x) => x[key]).filter((x, i, all) => all.indexOf(x) !== i);
 const double = [...twice(contributes.commands, "command"), ...twice(contributes.configuration.flatMap((c) => Object.keys(c.properties).map((id) => ({ id }))), "id")];
 if (double.length) throw new Error(`contributed twice: ${double.join(", ")}`);
@@ -73,6 +76,7 @@ await writeFile(path.join(out, "package.json"), JSON.stringify(manifest, null, 2
 await writeFile(path.join(out, "package.nls.json"), JSON.stringify(nls, null, 2));
 for (const part of ["rooms", "github"]) await cp(path.join(root, "extensions", `arkestra-${part}`, "media"), path.join(out, "media"), { recursive: true });
 await cp(path.join(root, "extensions/arkestra-themes/themes"), path.join(out, "themes"), { recursive: true });
+await cp(path.join(here, "walkthrough"), path.join(out, "walkthrough"), { recursive: true, filter: (file) => !file.endsWith(".json") });
 for (const file of ["README.md", "CHANGELOG.md", "LICENSE", "icon.png"]) await cp(path.join(here, file), path.join(out, file), { recursive: true });
 
 // The extensions' own `import … from 'vscode'` gets the same API with the parts answering for each other.

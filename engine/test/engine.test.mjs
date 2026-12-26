@@ -124,7 +124,7 @@ test("the phone names, pins and archives a thread, chooses a model, invites an a
   info = await call("phone.details", { id });
   assert.deepEqual([info.archived, info.pinned], [true, false]);
 
-  assert.deepEqual((await call("phone.invite", { id })).map((a) => [a.id, a.ready]).filter(([x]) => x.startsWith("claude")), [["claude@two", true]]);
+  assert.deepEqual((await call("phone.invite", { id })).map((a) => [a.id, a.ready]).filter(([x]) => x.startsWith("claude")).sort(), [["claude@two", true], ["claude~2", true]]);
   await call("phone.invite", { id, agentId: "claude@two" });
   assert.equal((await call("phone.thread", { id })).agents.length, 2);
 

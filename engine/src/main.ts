@@ -30,6 +30,7 @@ import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Phone, type Question } from './phone';
+import { firstId } from '../../extensions/arkestra-rooms/src/secondSelf';
 import { hiddenKey } from '../../extensions/arkestra-rooms/src/leftBar';
 import { suggestRule } from '../../extensions/arkestra-rooms/src/permissions';
 
@@ -469,8 +470,9 @@ async function openSetup(saved: Pick<Setup, 'request' | 'project' | 'lastRun' | 
 	for (const member of Object.values(req.members)) {
 		await room.invite(member.id);
 	}
-	if (setup.choices) {
-		room.state.choices = { ...setup.choices };
+	const choices = setup.choices ?? req.choices;
+	if (choices) {
+		room.state.choices = { ...choices };
 	}
 	room.state.template = await templateState(req, room.id, roomFolder(room.id), setup.project ?? homedir());
 	room.touch();
@@ -621,7 +623,7 @@ const phone: Phone = new Phone({
 	sections: () => sections,
 	questions: () => [...questions.values()].map(({ id, roomId, agent, title }) => ({ id, roomId, agent, title })),
 	cwd: id => {
-		const spec = [...owners.values()].flatMap(m => [...m]).find(([key]) => key === id)?.[1].json;
+		const spec = [...owners.values()].flatMap(m => [...m]).find(([key]) => key === firstId(id))?.[1].json;
 		return id.includes('@') || !spec ? undefined : (JSON.parse(spec) as AgentSpec).cwd ?? homedir();
 	},
 	folder: roomFolder,

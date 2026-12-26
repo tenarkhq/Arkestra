@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.11.0
+
+- Templates work with one agent: it can take both roles, as Claude and Claude 2, each with its own session and model. A thread can invite it a second time too.
+- Pick the model of each agent in the template form.
+- A coding room can end in a pull request on GitHub instead of the base branch.
+- A notification when a room is done or waits for you, unless its thread is on the screen.
+- First steps on the Get Started page after the installation, or with the command "Arkestra: First steps".
+- With no agent connected yet, the templates and the new chat say what to do.
+
 ## 0.10.1
 
 - The store page shows what Arkestra looks like and how to start. The plugin itself is unchanged.

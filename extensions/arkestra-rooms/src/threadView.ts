@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import * as vscode from 'vscode';
+import { reached } from './firstSteps';
 import { randomBytes } from 'node:crypto';
 import { existsSync, promises as fs, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -221,6 +222,11 @@ export class ThreadViews implements vscode.Disposable {
 		return this.active?.roomId;
 	}
 
+	/** Whether one of this window's panels has the thread on the screen now. */
+	shows(roomId: string): boolean {
+		return [...this.views].some(v => v.roomId === roomId && v.panel.visible);
+	}
+
 	/** Opens the thread's panel, or shows it when it is open. */
 	async open(roomId: string, column?: vscode.ViewColumn): Promise<void> {
 		const existing = [...this.views].find(v => v.roomId === roomId);
@@ -430,7 +436,7 @@ export class ThreadViews implements vscode.Disposable {
 			tasks: n => n === 1 ? vscode.l10n.t('1 background task') : vscode.l10n.t('{0} background tasks', n),
 			other: n => n === 1 ? vscode.l10n.t('1 system message') : vscode.l10n.t('{0} system messages', n),
 			working: vscode.l10n.t('working…'),
-			copy: vscode.l10n.t('Copy'),
+			copy: vscode.l10n.t('Copy'), openOnGitHub: vscode.l10n.t('Open on GitHub'),
 			runsOn: machine => vscode.l10n.t('This session runs on {0}: open it from there.', machine),
 			continueOn: machine => vscode.l10n.t('Continue on {0}', machine),
 		};
@@ -670,12 +676,15 @@ export class ThreadViews implements vscode.Disposable {
 	private async pushNew(view: View): Promise<void> {
 		view.panel.title = vscode.l10n.t('New chat');
 		const entries = await this.host.registry.inviteList([]);
+		if (entries.some(e => e.readiness.ready)) {
+			reached('agentReady');
+		}
 		const last = this.context.globalState.get<string[]>(LAST_AGENTS) ?? [];
 		const project = view.project ?? vscode.workspace.workspaceFolders?.[0]?.uri.toString();
 		const reset = view.reset;
 		view.reset = false;
 		const bold = (line: string, word: string) => escapeHtml(line).replace('\u0000', `<b>${escapeHtml(word)}</b>`);
-		const hint = [
+		const hint = !entries.some(e => e.readiness.ready) ? `<span><b>${escapeHtml(vscode.l10n.t('Connect an agent first.'))}</b> ${escapeHtml(vscode.l10n.t('One is enough, for example Claude Code or Codex.'))}</span>` : [
 			bold(vscode.l10n.t('{0} = that agent only.', '\u0000'), vscode.l10n.t('One selected')),
 			bold(vscode.l10n.t('{0} = a room for both.', '\u0000'), vscode.l10n.t('Two selected')),
 			escapeHtml(vscode.l10n.t('The last choice is kept.')),

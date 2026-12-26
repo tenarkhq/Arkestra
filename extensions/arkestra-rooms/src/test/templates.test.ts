@@ -7,15 +7,15 @@ import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { AgentRegistry, type Agent, type AgentEvent, type TurnInput } from '../agent';
 import { Room, newRoomState } from '../room';
 import { TemplateEngine, type TemplateIO, type TemplateOutput } from '../templates/engine';
-import { GitTemplateIO, createWorkTrees, removeWorkTrees } from '../templates/gitio';
+import { GitTemplateIO, createWorkTrees, openPullRequest, pullRequestProblem, removeWorkTrees } from '../templates/gitio';
 import { TemplateRun } from '../templates/run';
-import { auditFindings, codeSignal, pickFindings, questionOf, terminalLine, verdictOf, type Role } from '../templates/signals';
+import { auditFindings, codeSignal, pickFindings, pullRequestOf, pullRequestTitle, questionOf, terminalLine, verdictOf, type Role } from '../templates/signals';
 import type { TemplateState } from '../templates/types';
 import { setRoomLanguage } from '../language';
 
@@ -49,6 +49,7 @@ function fakeIO(files: Set<string>, overrides: Partial<TemplateIO> = {}): Templa
 		runTests: async cmd => { calls.push(`test ${cmd}`); return { ok: true }; },
 		unmerged: async () => 0,
 		land: async title => { calls.push(`land ${title}`); return { ok: true, how: 'merge', head: 'L1', where: '/repo' }; },
+		propose: async (title, body) => { calls.push(`propose ${title} | ${body}`); return { ok: true, url: 'https://github.com/o/r/pull/128', number: 128, files: 6 }; },
 		...overrides,
 	};
 }
@@ -157,6 +158,70 @@ test('coding: the room ends only when the work is in the base branch; unmerged p
 	clear();
 	await engine.answer('A', 'Kész.\n[KÉSZ]');
 	assert.equal(log.at(-1), 'end kész · main @ L2 · /repo');
+});
+
+test('coding with a pull request: the base branch is left alone, and one that does not open waits for the go-ahead', async () => {
+	const { log, out, clear } = recorder();
+	let opens = false;
+	const io: ReturnType<typeof fakeIO> = fakeIO(new Set(), { propose: async (title, body) => { io.calls.push(`propose ${title} | ${body}`); return opens ? { ok: true, url: 'https://github.com/o/r/pull/128', number: 128, files: 6 } : { ok: false, detail: 'no network' }; } });
+	const state = base({ code: code({ land: 'pr', issue: '#7' }) });
+	const engine = new TemplateEngine(state, io, out);
+	engine.start();
+	await engine.answer('A', 'Kész minden.\n\n[KÉSZ]');
+	clear();
+	await engine.answer('B', 'Rendben.\n\n[EGYETÉRTEK]');
+	assert.ok(!state.ended && state.waiting.A?.includes('no network'), 'it waits');
+	assert.ok(log.some(l => l.startsWith('wait A')) && !log.some(l => l.startsWith('→')), 'and no agent is given a turn');
+	opens = true;
+	await engine.user('Mehet!');
+	assert.equal(state.ended, 'kész · a #128 pull request összefésülésre vár');
+	assert.ok(!Object.keys(state.waiting).length);
+	// The description is the coordinator's closing answer without its signal, not the checker's.
+	assert.deepEqual(io.calls.filter(c => /^(propose|land)/.test(c)), Array(2).fill('propose Új funkció | Kész minden.\n\n#7'));
+	const card = pullRequestOf(log.find(l => l.includes('/pull/'))!.replace(/^notice /, ''));
+	assert.deepEqual(card, { title: 'Pull request nyitva: #128', detail: 'Új funkció, 6 fájl, a main ágba', url: 'https://github.com/o/r/pull/128' });
+});
+
+test('a pull request is titled by the brief\'s first sentence, never cut inside a word', () => {
+	assert.equal(pullRequestTitle('Say it when the session expires. Then go back.'), 'Say it when the session expires');
+	assert.equal(pullRequestTitle('Új funkció'), 'Új funkció');
+	assert.equal(pullRequestTitle('Add average(items) to src/cart.js that returns the average unit price, and a file src/cart.test.js'), 'Add average(items) to src/cart.js that returns the average unit price…');
+});
+
+test('git: a pull request puts the branch on GitHub once, finds an open one, and says beforehand what is missing', async () => {
+	const dir = await mkdtemp(path.join(tmpdir(), 'arkestra-pr-'));
+	const oldPath = process.env.PATH;
+	const g = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8' }).trim();
+	try {
+		const repo = path.join(dir, 'repo'), remote = path.join(dir, 'remote.git');
+		g(dir, 'init', '-q', '-b', 'main', repo);
+		g(dir, 'init', '-q', '--bare', remote);
+		g(repo, 'commit', '-q', '--allow-empty', '-m', 'one');
+		assert.match((await pullRequestProblem(repo))!, /GitHub/, 'no origin');
+		g(repo, 'remote', 'add', 'origin', 'https://github.com/o/r.git');
+		g(repo, 'config', `url.${remote}.pushInsteadOf`, 'https://github.com/o/r.git');
+		g(repo, 'checkout', '-q', '-b', 'work');
+		await writeFile(path.join(repo, 'a.txt'), 'a');
+		g(repo, 'add', '-A');
+		g(repo, 'commit', '-q', '-m', 'two');
+		// A stand-in gh: signed in only while `token` is there, one open pull request after `pr create`.
+		await writeFile(path.join(dir, 'gh'), `#!/bin/sh\ncd "${dir}"\necho "$@" >> calls\ncase "$1 $2" in\n"auth token") [ -f token ] && echo x || exit 1;;\n"pr list") cat open 2>/dev/null; exit 0;;\n"pr create") echo https://github.com/o/r/pull/12 | tee open;;\nesac\n`);
+		await chmod(path.join(dir, 'gh'), 0o755);
+		process.env.PATH = `${dir}:${oldPath}`;
+		assert.match((await pullRequestProblem(repo))!, /gh auth login/);
+		await writeFile(path.join(dir, 'token'), '');
+		assert.equal(await pullRequestProblem(repo), undefined);
+		const made = { ok: true, url: 'https://github.com/o/r/pull/12', number: 12, files: 1 };
+		assert.deepEqual(await openPullRequest(repo, 'main', 'work', 'Title', 'Body'), made);
+		assert.equal(g(remote, 'rev-parse', 'work'), g(repo, 'rev-parse', 'work'));
+		assert.deepEqual(await openPullRequest(repo, 'main', 'work', 'Title', 'Body'), made);
+		const calls = await readFile(path.join(dir, 'calls'), 'utf8');
+		assert.equal(calls.split('pr create').length - 1, 1);
+		assert.match(calls, /pr create --repo o\/r --base main --head work --title Title --body Body/);
+	} finally {
+		process.env.PATH = oldPath;
+		await rm(dir, { recursive: true, force: true });
+	}
 });
 
 test('coding: the slice plan waits for the user, the limit holds the relay back until Continue, decisions wait', async () => {
@@ -293,6 +358,8 @@ test('a coding room runs: instructions only for their agent, both agents work in
 	assert.ok(codex.seen.every(t => !t.some(line => line.startsWith('Kezdd'))), 'the coordinator\'s instructions never reach the executor');
 	assert.ok(room.messages.some(m => m.author.id === 'codex' && m.text.includes('[EGYETÉRTEK]')));
 	assert.deepEqual(run.addressed('@codex nézd meg, @Claude te is'), ['A', 'B']);
+	const twice = new TemplateRun(room, { ...run.state, members: { A: { id: 'claude', name: 'Claude' }, B: { id: 'claude~2', name: 'Claude 2' } } }, fakeIO(new Set()));
+	assert.deepEqual([twice.addressed('@Claude 2 nézd meg'), twice.addressed('@claude nézd meg'), twice.addressed('@Claude 2 és @Claude')], [['B'], ['A'], ['A', 'B']]);
 });
 
 test('a failing agent pauses the room; the user\'s word resumes it', async () => {

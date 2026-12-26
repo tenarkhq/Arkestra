@@ -38,6 +38,12 @@ export interface CodeState {
 	planState?: 'waiting' | 'approved';
 	test?: string;
 	verify: boolean;
+	/** Where the finished work goes: the base branch, or a pull request into it on GitHub; absent: the base branch. */
+	land?: 'base' | 'pr';
+	/** The coordinator's closing answer: the pull request's description. */
+	closing?: string;
+	/** The pull request could not be opened: the user's go-ahead tries again. */
+	unopened?: boolean;
 	/** The head under verification, and the work trees' state when it started. */
 	verifying?: string;
 	verification?: Record<Role, { head: string; dirty: boolean }>;

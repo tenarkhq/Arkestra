@@ -3,6 +3,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import type { Message } from './room';
+import { firstId, secondId, secondSelf } from './secondSelf';
 
 /** Why an agent cannot be invited right now, and what fixes it. */
 export type ReadinessFix = 'install' | 'signIn' | 'quota' | 'retry';
@@ -90,6 +91,8 @@ export interface TurnInput {
 	/** The model and reasoning effort chosen for this agent in this thread (AR38); unset: the agent's own default. */
 	readonly model?: string;
 	readonly effort?: string;
+	/** The name it goes by in this room when that is not its own (Claude 2, beside Claude). */
+	readonly self?: string;
 }
 
 export interface Agent {
@@ -204,6 +207,8 @@ export interface InviteEntry {
 export class AgentRegistry {
 	private readonly agents = new Map<string, Agent>();
 	private readonly listeners = new Set<() => void>();
+	/** The second selves handed out: one per agent, for as long as the agent is here. */
+	private readonly seconds = new WeakMap<Agent, Agent>();
 
 	/** Called when an agent comes or goes (a machine added or removed). */
 	onDidChange(listener: () => void): { dispose(): void } {
@@ -220,8 +225,16 @@ export class AgentRegistry {
 		return { dispose: () => { this.agents.delete(agent.id); this.listeners.forEach(l => l()); } };
 	}
 
+	/** The agent with this id; the second self of one that is here too (secondSelf.ts). */
 	get(id: string): Agent | undefined {
-		return this.agents.get(id);
+		const agent = this.agents.get(id);
+		const first = agent ? undefined : this.agents.get(firstId(id));
+		if (!first) {
+			return agent;
+		}
+		const known = this.seconds.get(first) ?? secondSelf(first);
+		this.seconds.set(first, known);
+		return known;
 	}
 
 	/** Every registered agent. */
@@ -229,7 +242,10 @@ export class AgentRegistry {
 		return [...this.agents.values()];
 	}
 
-	/** Every known agent with its readiness: ready ones first, each group by name. */
+	/**
+	 * Every known agent with its readiness: ready ones first, each group by name. One that is in the room
+	 * already (`exclude`) and ready can come once more, as its second self.
+	 */
 	async inviteList(exclude: readonly string[] = []): Promise<InviteEntry[]> {
 		const candidates = [...this.agents.values()].filter(a => !exclude.includes(a.id));
 		const entries = await Promise.all(candidates.map(async agent => {
@@ -241,6 +257,11 @@ export class AgentRegistry {
 			}
 			return { agent, readiness };
 		}));
+		const again = await Promise.all(exclude.filter(id => this.agents.has(id) && !exclude.includes(secondId(id))).map(async id => {
+			const agent = this.get(secondId(id))!;
+			return { agent, readiness: await agent.readiness().catch((): Readiness => ({ ready: false })) };
+		}));
+		entries.push(...again.filter(e => e.readiness.ready));
 		return entries.sort((a, b) =>
 			Number(b.readiness.ready) - Number(a.readiness.ready) || a.agent.name.localeCompare(b.agent.name));
 	}

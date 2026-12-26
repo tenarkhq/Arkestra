@@ -8,7 +8,7 @@
 import * as path from 'node:path';
 import { tr } from '../language';
 import { AUDIT_FILE, auditBriefing, auditBystanderBriefing, auditFile, auditLevels, codingBriefing, progressName, reviewBriefing, user, versionPath } from './briefings';
-import { auditFindings, auditSignal, codeSignal, commitTitle, other, pickFindings, questionOf, verdictOf, type Role } from './signals';
+import { auditFindings, auditSignal, codeSignal, commitTitle, other, pickFindings, pullRequestLine, pullRequestTitle, questionOf, verdictOf, withoutSignal, type Role } from './signals';
 import type { TemplateState } from './types';
 
 export interface WorkTreeState {
@@ -28,12 +28,18 @@ export interface TemplateIO {
 	unmerged(role: Role): Promise<number>;
 	/** Brings the coordinator's branch into the base branch, where the user works. */
 	land(title: string): Promise<LandResult>;
+	/** Puts the coordinator's branch on GitHub and opens a pull request into the base branch. */
+	propose(title: string, body: string): Promise<ProposeResult>;
 	runTests(command: string): Promise<{ ok: boolean; why?: string; tail?: string }>;
 }
 
 export type LandResult =
 	| { ok: true; how: 'already' | 'fast-forward' | 'merge'; head: string; where: string }
 	| { ok: false; reason: 'conflict' | 'dirty' | 'diverged' | 'error'; files?: string[]; detail?: string; where?: string };
+
+export type ProposeResult =
+	| { ok: true; url: string; number: number; files: number }
+	| { ok: false; detail: string };
 
 export interface TemplateOutput {
 	/** One message for one agent; the room runs that agent's turn with it. */
@@ -244,6 +250,7 @@ export class TemplateEngine {
 		const s = this.state;
 		const c = s.code!;
 		const me = this.name(role);
+		c.closing = answer;
 		await this.io.commitAll(role, commitTitle(me, answer));
 		const before = { A: await this.io.workTree('A'), B: await this.io.workTree('B') };
 		if (before.A.dirty || before.B.dirty) {
@@ -280,6 +287,9 @@ export class TemplateEngine {
 	 */
 	private async land(lead: Role, answer: string, final?: string): Promise<void> {
 		const c = this.state.code!;
+		if (c.land === 'pr') {
+			return this.propose(lead, final);
+		}
 		const result = await this.io.land(commitTitle(this.name(lead), answer));
 		if (result.ok) {
 			const how = result.how === 'already' ? tr('már benne volt', 'it was there already') : result.how === 'fast-forward' ? tr('előretekerve', 'fast-forward') : tr('összefésülve', 'merged');
@@ -299,6 +309,26 @@ export class TemplateEngine {
 			this.out.wait(lead, tr(`A kész munka (${c.branches[lead]}) nem vihető be a ${c.base} ágba, mert a munkakönyvtárában${where} nem commitolt, ütköző változás van. Commitold vagy tedd félre, és írd meg, hogy mehet.`, `The finished work (${c.branches[lead]}) cannot land in ${c.base}, because its working folder${where} has uncommitted, conflicting changes. Commit or stash them, and write that it can go on.`));
 		}
 		return this.deliver(lead, tr(`A munka kész, de még nincs a ${c.base} ágban, így a feladat nincs befejezve. ${task} majd jelezz újra: [KÉSZ].`, `The work is done but not in ${c.base} yet, so the task is not finished. ${task} then signal again: [DONE].`));
+	}
+
+	/** The finished work goes to GitHub as a pull request, and the base branch stays as it is; when that fails, the user settles it. */
+	private async propose(lead: Role, final?: string): Promise<void> {
+		const c = this.state.code!;
+		const closing = c.closing ?? '';
+		const brief = c.prompt.split('\n').map(l => l.replace(/^[#*\s>-]+/, '').trim()).find(Boolean);
+		const title = pullRequestTitle(brief ?? commitTitle(this.name(lead), closing));
+		const result = await this.io.propose(title, [withoutSignal(closing), c.issue].filter(Boolean).join('\n\n'));
+		delete this.state.waiting[lead];
+		c.unopened = !result.ok || undefined;
+		if (result.ok) {
+			this.out.notice(pullRequestLine({ ...result, title, base: c.base }));
+			return this.end(tr(`kész · a #${result.number} pull request összefésülésre vár`, `done · pull request #${result.number} waits to be merged`), { branch: c.branches[lead], ...(final ? { final } : {}) });
+		}
+		const question = tr(`A munka kész (${c.branches[lead]}), de a pull request nem nyílt meg: ${result.detail}. Ha rendezted, írd meg, hogy mehet.`, `The work is done (${c.branches[lead]}), but the pull request could not be opened: ${result.detail}. When that is settled, write "go ahead".`);
+		this.state.waiting[lead] = question;
+		this.out.changed();
+		this.out.wait(lead, question);
+		this.out.notice(question);
 	}
 
 	private startVerify(lead: Role, head: string, answer: string, state: Record<Role, WorkTreeState>): void {
@@ -476,6 +506,12 @@ export class TemplateEngine {
 			return this.approvePlan(text);
 		}
 		s.ended = undefined;
+		if (s.code?.unopened) {
+			delete s.code.unopened;
+			if (/(^|[^\p{L}])(mehet|folytasd|rendben|újra|go ahead|go on|continue|again|retry|ok)(?!\p{L})/iu.test(text) && (!to?.length || to.includes(s.code.coordinator))) {
+				return this.propose(s.code.coordinator);
+			}
+		}
 		const targets = to?.length ? to : (Object.keys(s.waiting) as Role[]).length ? Object.keys(s.waiting) as Role[] : ['A', 'B'] as Role[];
 		for (const role of targets) {
 			this.deliver(role, tr(`${user()} üzenete:\n\n${text}`, `The user's message:\n\n${text}`));

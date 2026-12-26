@@ -10,7 +10,7 @@ import { execFile, spawn } from 'node:child_process';
 import { appendFile, mkdir, readFile, rmdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import * as path from 'node:path';
-import type { LandResult, TemplateIO, WorkTreeState } from './engine';
+import type { LandResult, ProposeResult, TemplateIO, WorkTreeState } from './engine';
 import type { Role } from './signals';
 
 const NO_HOOKS = ['-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', '-c', 'core.fsmonitor=false'];
@@ -185,6 +185,55 @@ export async function landBranch(repo: string, base: string, branch: string, tit
 	return { ok: false, reason: 'error', detail: merge.err.trim().split('\n').at(-1), where };
 }
 
+function gh(cwd: string, args: string[], timeoutMs = 60_000): Promise<{ ok: boolean; out: string; err: string }> {
+	return new Promise(resolve => {
+		execFile('gh', args, { cwd, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, GH_PROMPT_DISABLED: '1', NO_COLOR: '1' } }, (error, out, err) => {
+			resolve({ ok: !error, out: String(out), err: (error as NodeJS.ErrnoException | null)?.code === 'ENOENT' ? 'gh: not installed' : String(err) });
+		});
+	});
+}
+
+/** The GitHub repository a folder's `origin` is, `owner/name`. */
+async function originOf(repo: string): Promise<string | undefined> {
+	const r = await git(repo, ['remote', 'get-url', 'origin']);
+	return r.ok ? githubRepo(r.out.trim().replace(/^ssh:\/\/git@github\.com\//, 'git@github.com:')) : undefined;
+}
+
+/** Why a room cannot open a pull request from this repository (a folder or a GitHub link); undefined: it can. */
+export async function pullRequestProblem(repo: string): Promise<string | undefined> {
+	if (!githubRepo(repo) && !(await originOf(repo))) {
+		return tr('Pull requesthez a tárolónak a GitHubon kell lennie (origin).', 'A pull request needs a repository on GitHub (its origin).');
+	}
+	const login = await gh(homedir(), ['auth', 'token', '--hostname', 'github.com']);
+	return login.ok && login.out.trim() ? undefined
+		: login.err.includes('not installed') ? tr('Pull requesthez kell a GitHub parancssori programja (gh).', 'A pull request needs the GitHub CLI (gh).')
+			: tr('Jelentkezz be egyszer a GitHubra a terminálban: gh auth login', 'Sign in to GitHub once in the terminal: gh auth login');
+}
+
+/** Puts `branch` on GitHub and opens a pull request from it into `base`; one that is open already gets the new commits. */
+export async function openPullRequest(repo: string, base: string, branch: string, title: string, body: string): Promise<ProposeResult> {
+	const last = (text: string) => text.trim().split('\n').at(-1) ?? '';
+	const name = await originOf(repo);
+	if (!name) {
+		return { ok: false, detail: tr('az origin nem GitHub-tároló', 'origin is not a GitHub repository') };
+	}
+	const push = await git(repo, [...GH_LOGIN, 'push', '--quiet', 'origin', `refs/heads/${branch}:refs/heads/${branch}`], 5 * 60_000);
+	if (!push.ok) {
+		return { ok: false, detail: last(push.err) };
+	}
+	const files = (await git(repo, ['diff', '--name-only', `${base}...${branch}`])).out.split('\n').filter(Boolean).length;
+	const found = await gh(repo, ['pr', 'list', '--repo', name, '--head', branch, '--state', 'open', '--json', 'url', '--jq', '.[0].url // ""']);
+	let url = found.ok ? found.out.trim() : '';
+	if (!url) {
+		const made = await gh(repo, ['pr', 'create', '--repo', name, '--base', base, '--head', branch, '--title', title, '--body', body]);
+		url = /https:\/\/\S+\/pull\/\d+/.exec(made.out)?.[0] ?? '';
+		if (!made.ok || !url) {
+			return { ok: false, detail: last(made.err) || 'gh pr create' };
+		}
+	}
+	return { ok: true, url, number: Number(/\d+$/.exec(url)![0]), files };
+}
+
 export class GitTemplateIO implements TemplateIO {
 	constructor(private readonly code: () => { repo: string; base: string; dirs: Record<Role, string>; branches: Record<Role, string>; coordinator: Role } | undefined) { }
 
@@ -255,6 +304,11 @@ export class GitTemplateIO implements TemplateIO {
 	async land(title: string): Promise<LandResult> {
 		const c = this.code()!;
 		return landBranch(c.repo, c.base, c.branches[c.coordinator], title, c.dirs[c.coordinator]);
+	}
+
+	async propose(title: string, body: string): Promise<ProposeResult> {
+		const c = this.code()!;
+		return openPullRequest(c.repo, c.base, c.branches[c.coordinator], title, body);
 	}
 
 	runTests(command: string, timeoutMs = 20 * 60_000): Promise<{ ok: boolean; why?: string; tail?: string }> {
